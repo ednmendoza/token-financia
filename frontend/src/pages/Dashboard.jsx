@@ -4,13 +4,17 @@ import {
   fetchTimeseries,
   fetchModelMix,
   fetchBreakdown,
+  fetchBudgets,
 } from "@/lib/api";
 import KpiCard from "@/components/KpiCard";
 import UsageTimeSeries from "@/components/UsageTimeSeries";
 import ModelBreakdown from "@/components/ModelBreakdown";
 import DrilldownTable from "@/components/DrilldownTable";
+import RealtimeStrip from "@/components/RealtimeStrip";
 import { fmtNum, fmtUSD } from "@/lib/format";
 import { DASHBOARD, KPI } from "@/constants/testIds";
+import { Link } from "react-router-dom";
+import { ArrowUpRight, AlertTriangle } from "lucide-react";
 
 const DIMENSIONS = [
   { key: "department", label: "Department" },
@@ -33,6 +37,7 @@ export default function Dashboard() {
   const [series, setSeries] = useState([]);
   const [models, setModels] = useState([]);
   const [breakdown, setBreakdown] = useState([]);
+  const [budgets, setBudgets] = useState([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -58,6 +63,12 @@ export default function Dashboard() {
   useEffect(() => {
     fetchBreakdown(dimension, range).then(setBreakdown);
   }, [dimension, range]);
+
+  useEffect(() => {
+    fetchBudgets().then(setBudgets);
+    const t = setInterval(() => fetchBudgets().then(setBudgets).catch(() => {}), 30000);
+    return () => clearInterval(t);
+  }, []);
 
   return (
     <div className="px-8 py-8 md:px-10 lg:px-12 max-w-[1600px]">
@@ -90,6 +101,9 @@ export default function Dashboard() {
           ))}
         </div>
       </div>
+
+      {/* Realtime OTEL strip */}
+      <RealtimeStrip />
 
       {/* KPIs */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -130,6 +144,34 @@ export default function Dashboard() {
         </div>
       </div>
 
+      {/* Budgets snapshot */}
+      <div className="mt-8">
+        <div className="flex items-center justify-between mb-4">
+          <div>
+            <div className="text-[10px] uppercase tracking-[0.25em] font-bold text-slate-500">Budgets</div>
+            <h2 className="font-heading text-2xl font-bold tracking-tight mt-1">Monthly budget pulse</h2>
+          </div>
+          <Link
+            to="/budgets"
+            data-testid="dashboard-go-to-budgets"
+            className="border border-slate-200 px-3 py-2 text-xs uppercase tracking-[0.15em] font-bold hover:bg-slate-50 transition flex items-center gap-1.5"
+          >
+            Manage budgets <ArrowUpRight size={12} />
+          </Link>
+        </div>
+        <div
+          className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3"
+          data-testid="dashboard-budget-grid"
+        >
+          {budgets.slice(0, 6).map((b) => (
+            <BudgetPulse key={b.id} budget={b} />
+          ))}
+          {budgets.length === 0 && (
+            <div className="text-xs font-mono text-slate-500 col-span-full">No budgets configured</div>
+          )}
+        </div>
+      </div>
+
       {/* Drill-down */}
       <div className="mt-8">
         <div className="flex items-center justify-between mb-4">
@@ -158,5 +200,45 @@ export default function Dashboard() {
         <DrilldownTable dimension={dimension} rows={breakdown} />
       </div>
     </div>
+  );
+}
+
+function BudgetPulse({ budget }) {
+  const colors = {
+    healthy: "#34C759",
+    warning: "#FFCC00",
+    over: "#FF3B30",
+  };
+  const c = colors[budget.status] || colors.healthy;
+  const pct = Math.min(100, budget.pct_used || 0);
+  return (
+    <Link
+      to="/budgets"
+      data-testid={`dashboard-budget-${budget.scope_id}`}
+      className="surface p-4 hover:border-slate-400 transition-colors flex flex-col gap-2"
+    >
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <div className="text-[10px] uppercase tracking-[0.18em] font-bold text-slate-500 truncate">
+            {budget.department_name}
+          </div>
+          <div className="font-heading text-base font-bold tracking-tight mt-0.5 truncate">{budget.scope_name}</div>
+        </div>
+        {budget.status !== "healthy" && (
+          <AlertTriangle size={13} style={{ color: c }} />
+        )}
+      </div>
+      <div className="flex items-baseline justify-between text-xs">
+        <span className="kpi-number text-lg">{fmtUSD(budget.spent_usd)}</span>
+        <span className="font-mono text-slate-500">/ {fmtUSD(budget.limit_usd)}</span>
+      </div>
+      <div className="h-1.5 bg-slate-100 overflow-hidden">
+        <div className="h-full transition-all duration-500" style={{ width: `${pct}%`, background: c }} />
+      </div>
+      <div className="text-[10px] font-mono text-slate-500 flex justify-between">
+        <span>{pct.toFixed(0)}% used</span>
+        <span>{fmtUSD(budget.remaining_usd)} left</span>
+      </div>
+    </Link>
   );
 }

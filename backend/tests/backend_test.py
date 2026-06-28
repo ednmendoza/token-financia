@@ -220,3 +220,203 @@ class TestReseed:
         # Re-verify data exists
         r2 = client.get(f"{API}/org/users", timeout=20)
         assert r2.status_code == 200 and len(r2.json()) > 0
+        # Budgets re-seeded with exactly 9 group budgets
+        rb = client.get(f"{API}/budgets", timeout=20)
+        assert rb.status_code == 200
+        assert len(rb.json()) == 9
+        # Budget requests cleared
+        rr = client.get(f"{API}/budget-requests", timeout=20)
+        assert rr.status_code == 200 and rr.json() == []
+
+
+# --- Budgets (iteration 2) -------------------------------------------------
+class TestBudgets:
+    def test_list_budgets(self, client):
+        r = client.get(f"{API}/budgets", timeout=20)
+        assert r.status_code == 200
+        rows = r.json()
+        assert isinstance(rows, list) and len(rows) == 9
+        for b in rows:
+            assert b["scope_type"] == "group"
+            for k in ("manager_id", "manager_name", "spent_usd", "remaining_usd", "pct_used", "status", "limit_usd"):
+                assert k in b
+            assert b["status"] in ("healthy", "warning", "over")
+            assert isinstance(b["spent_usd"], (int, float))
+            assert isinstance(b["pct_used"], (int, float))
+
+    def test_update_budget(self, client):
+        rows = client.get(f"{API}/budgets", timeout=20).json()
+        target = rows[0]
+        new_limit = float(target["limit_usd"]) + 1234.0
+        r = client.patch(f"{API}/budgets/{target['id']}", json={"limit_usd": new_limit}, timeout=20)
+        assert r.status_code == 200, r.text
+        assert r.json() == {"updated": True}
+        # Verify persisted
+        rows2 = client.get(f"{API}/budgets", timeout=20).json()
+        match = next(b for b in rows2 if b["id"] == target["id"])
+        assert abs(float(match["limit_usd"]) - new_limit) < 0.01
+
+
+# --- Budget requests (iteration 2) -----------------------------------------
+class TestBudgetRequests:
+    @pytest.fixture(scope="class")
+    def seed(self, client):
+        budgets = client.get(f"{API}/budgets", timeout=20).json()
+        b = budgets[0]
+        return {"budget": b}
+
+    def test_create_request_valid(self, client, seed):
+        b = seed["budget"]
+        payload = {
+            "group_id": b["scope_id"],
+            "manager_id": b["manager_id"],
+            "requested_limit": float(b["limit_usd"]) + 5000.0,
+            "reason": "TEST_ scaling up team usage",
+            "justification": "Demo test",
+        }
+        r = client.post(f"{API}/budget-requests", json=payload, timeout=20)
+        assert r.status_code == 200, r.text
+        d = r.json()
+        assert d["status"] == "pending"
+        assert d["current_limit"] == b["limit_usd"]
+        assert d["requested_limit"] == payload["requested_limit"]
+        assert d["group_id"] == b["scope_id"]
+        assert "id" in d
+
+    def test_create_request_bad_limit(self, client, seed):
+        b = seed["budget"]
+        payload = {
+            "group_id": b["scope_id"],
+            "manager_id": b["manager_id"],
+            "requested_limit": float(b["limit_usd"]) - 100.0,  # lower than current
+            "reason": "TEST_ bad",
+        }
+        r = client.post(f"{API}/budget-requests", json=payload, timeout=20)
+        assert r.status_code == 400
+
+    def test_create_request_bad_manager(self, client, seed):
+        b = seed["budget"]
+        payload = {
+            "group_id": b["scope_id"],
+            "manager_id": "TEST_nonexistent",
+            "requested_limit": float(b["limit_usd"]) + 1000.0,
+            "reason": "TEST_ bad manager",
+        }
+        r = client.post(f"{API}/budget-requests", json=payload, timeout=20)
+        assert r.status_code == 404
+
+    def test_list_requests_filters(self, client):
+        for status in ("pending", "approved", "rejected"):
+            r = client.get(f"{API}/budget-requests", params={"status": status}, timeout=20)
+            assert r.status_code == 200
+            rows = r.json()
+            assert isinstance(rows, list)
+            for row in rows:
+                assert row["status"] == status
+
+    def test_approve_updates_budget(self, client):
+        # Create a fresh request
+        budgets = client.get(f"{API}/budgets", timeout=20).json()
+        b = budgets[1]
+        new_limit = float(b["limit_usd"]) + 7777.0
+        r = client.post(
+            f"{API}/budget-requests",
+            json={
+                "group_id": b["scope_id"],
+                "manager_id": b["manager_id"],
+                "requested_limit": new_limit,
+                "reason": "TEST_ approve flow",
+            },
+            timeout=20,
+        )
+        assert r.status_code == 200
+        req_id = r.json()["id"]
+        # Approve
+        rd = client.post(
+            f"{API}/budget-requests/{req_id}/decision",
+            json={"decision": "approved", "note": "TEST_ ok", "decided_by": "tester"},
+            timeout=20,
+        )
+        assert rd.status_code == 200, rd.text
+        assert rd.json()["status"] == "approved"
+        # Budget limit updated
+        b2 = next(x for x in client.get(f"{API}/budgets").json() if x["id"] == b["id"])
+        assert abs(float(b2["limit_usd"]) - new_limit) < 0.01
+        # Already-decided → 400
+        r2 = client.post(
+            f"{API}/budget-requests/{req_id}/decision",
+            json={"decision": "approved"},
+            timeout=20,
+        )
+        assert r2.status_code == 400
+
+    def test_reject_does_not_change_budget(self, client):
+        budgets = client.get(f"{API}/budgets", timeout=20).json()
+        b = budgets[2]
+        orig_limit = float(b["limit_usd"])
+        r = client.post(
+            f"{API}/budget-requests",
+            json={
+                "group_id": b["scope_id"],
+                "manager_id": b["manager_id"],
+                "requested_limit": orig_limit + 4444.0,
+                "reason": "TEST_ reject flow",
+            },
+            timeout=20,
+        )
+        req_id = r.json()["id"]
+        rd = client.post(
+            f"{API}/budget-requests/{req_id}/decision",
+            json={"decision": "rejected"},
+            timeout=20,
+        )
+        assert rd.status_code == 200
+        b2 = next(x for x in client.get(f"{API}/budgets").json() if x["id"] == b["id"])
+        assert abs(float(b2["limit_usd"]) - orig_limit) < 0.01
+
+
+# --- Realtime (iteration 2) ------------------------------------------------
+class TestRealtime:
+    def test_live_snapshot(self, client):
+        r = client.get(f"{API}/realtime/live", params={"minutes": 10}, timeout=20)
+        assert r.status_code == 200
+        d = r.json()
+        for k in ("tokens", "cost_usd", "events", "otel_events", "active_users", "as_of", "window_minutes"):
+            assert k in d
+        assert d["window_minutes"] == 10
+        # as_of looks like ISO timestamp
+        assert "T" in d["as_of"]
+
+    def test_live_users(self, client):
+        r = client.get(f"{API}/realtime/live-users", params={"minutes": 60, "limit": 5}, timeout=20)
+        assert r.status_code == 200
+        rows = r.json()
+        assert isinstance(rows, list)
+        if rows:
+            for k in ("user_id", "name", "email", "tokens", "spent_usd", "last_seen"):
+                assert k in rows[0]
+
+    def test_live_feed(self, client):
+        r = client.get(f"{API}/realtime/feed", params={"limit": 10}, timeout=20)
+        assert r.status_code == 200
+        rows = r.json()
+        assert isinstance(rows, list) and len(rows) > 0
+        for k in ("user_name", "group_name", "source", "total_tokens"):
+            assert k in rows[0]
+
+    def test_simulator_toggle_and_otel_events(self, client):
+        import time
+        # Ensure simulator is enabled
+        r = client.post(f"{API}/realtime/simulator", params={"enabled": "true"}, timeout=20)
+        assert r.status_code == 200 and r.json()["enabled"] is True
+        # Disable
+        r = client.post(f"{API}/realtime/simulator", params={"enabled": "false"}, timeout=20)
+        assert r.status_code == 200 and r.json()["enabled"] is False
+        s = client.get(f"{API}/realtime/simulator", timeout=15).json()
+        assert s["enabled"] is False
+        # Re-enable and wait for OTEL events to appear in feed
+        client.post(f"{API}/realtime/simulator", params={"enabled": "true"}, timeout=20)
+        time.sleep(12)
+        feed = client.get(f"{API}/realtime/feed", params={"limit": 12}, timeout=20).json()
+        # At least one recent OTEL event should be present
+        assert any(row.get("source") == "OTEL" for row in feed)

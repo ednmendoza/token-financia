@@ -2,6 +2,7 @@ export const NAV = {
   dashboard: "nav-dashboard",
   ingestion: "nav-ingestion",
   otel: "nav-otel",
+  budgets: "nav-budgets",
   reseed: "nav-reseed",
 };
 

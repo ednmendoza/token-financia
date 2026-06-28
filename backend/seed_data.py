@@ -12,6 +12,19 @@ MODELS = [
     "claude-haiku-4-5",
 ]
 
+# Default monthly USD budget per group (seeded on first start)
+GROUP_BUDGETS = {
+    "Platform": 5000,
+    "Web Apps": 3500,
+    "Data Infra": 4000,
+    "Growth": 2500,
+    "Design Systems": 1500,
+    "Onboarding": 1200,
+    "Support Ops": 900,
+    "Applied ML": 7000,
+    "Evaluation": 4500,
+}
+
 DEPARTMENTS = [
     {
         "name": "Engineering",
@@ -120,6 +133,12 @@ def build_usage_events(users, days: int = 30):
         day = (now - timedelta(days=day_offset)).replace(
             hour=0, minute=0, second=0, microsecond=0
         )
+        # For "today" bucket, cap hours strictly below current hour so the
+        # realtime stream stays at the head of the feed.
+        if day_offset == 0:
+            cap_hour = max(8, now.hour - 1)
+        else:
+            cap_hour = 19
         for u in users:
             # Not every user has activity every day
             if random.random() > 0.55:
@@ -140,7 +159,7 @@ def build_usage_events(users, days: int = 30):
                     model, input_tokens, output_tokens, cache_read, cache_creation
                 )
                 ts = day + timedelta(
-                    hours=random.randint(8, 19),
+                    hours=random.randint(8, cap_hour),
                     minutes=random.randint(0, 59),
                 )
                 events.append(
@@ -186,4 +205,24 @@ async def ensure_seed(db):
         chunk = 500
         for i in range(0, len(events), chunk):
             await db.usage_events.insert_many(events[i : i + chunk])
+
+    # Seed monthly budgets per group
+    now = datetime.now(timezone.utc).isoformat()
+    budgets = [
+        {
+            "id": str(uuid.uuid4()),
+            "scope_type": "group",
+            "scope_id": g["id"],
+            "scope_name": g["name"],
+            "department_id": g["department_id"],
+            "period": "monthly",
+            "limit_usd": float(GROUP_BUDGETS.get(g["name"], 2000)),
+            "currency": "USD",
+            "created_at": now,
+            "updated_at": now,
+        }
+        for g in groups
+    ]
+    if budgets:
+        await db.budgets.insert_many(budgets)
     return True

@@ -51,11 +51,15 @@ function CopyButton({ text, testid }) {
     <button
       type="button"
       data-testid={testid}
-      onClick={() => {
-        navigator.clipboard.writeText(text);
-        setCopied(true);
-        toast.success("Copied to clipboard");
-        setTimeout(() => setCopied(false), 1500);
+      onClick={async () => {
+        try {
+          await navigator.clipboard.writeText(text);
+          setCopied(true);
+          toast.success("Copied to clipboard");
+          setTimeout(() => setCopied(false), 1500);
+        } catch {
+          toast.error("Clipboard blocked by browser");
+        }
       }}
       className="absolute top-3 right-3 border border-slate-700 bg-[#05050A]/80 px-2.5 py-1.5 text-[10px] uppercase tracking-[0.15em] font-bold text-slate-300 hover:text-white hover:border-slate-400 transition flex items-center gap-1.5"
     >
@@ -105,7 +109,7 @@ export default function Ingestion() {
     load();
     const t = setInterval(load, 30000);
     return () => clearInterval(t);
-  }, [source]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [source]);
 
   const fireTestPost = async () => {
     setTesting(true);

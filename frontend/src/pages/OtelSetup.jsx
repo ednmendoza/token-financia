@@ -137,11 +137,15 @@ export default function OtelSetup() {
     [format, cfg]
   );
 
-  const copy = () => {
-    navigator.clipboard.writeText(snippet);
-    setCopied(true);
-    toast.success("Snippet copied");
-    setTimeout(() => setCopied(false), 1500);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(snippet);
+      setCopied(true);
+      toast.success("Snippet copied");
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      toast.error("Clipboard blocked by browser");
+    }
   };
 
   const download = () => {

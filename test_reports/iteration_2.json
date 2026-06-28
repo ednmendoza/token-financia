@@ -1,0 +1,34 @@
+{
+  "summary": "Iteration 2 (AI Token Monitor — Budgets, Budget Requests, Realtime/OTEL strip) tested end-to-end. Backend: 35/35 pytest pass (12 new tests added for budgets, budget-requests CRUD/decision, realtime live/feed/live-users, simulator toggle + 10s OTEL feed verification, reseed clears budgets+requests). Frontend: dashboard live OTEL strip updates every ~5s (tokens 79.90K -> 88.94K in 7s, feed changed), simulator-toggle flips label Pause<->Resume, Monthly budget pulse cards link present, Manage budgets link present, sidebar nav-budgets works, /budgets page shows 9 BudgetCards + 4 metric cards + dept filter pills, Request Increase opens RequestModal -> submit creates pending row, Approve removes row and updates the group budget limit (verified $30,100 -> $32,825 total monthly limit after approval), Reject removes the row from Pending and shows it in Rejected tab with REJECTED status pill and budget limit unchanged. Toast 'Rejected · Design Systems' shown. Spent month-to-date dark card renders correctly on both Dashboard ($162.42) and Budgets page ($517.02) — .surface regression fix confirmed. No console errors (only a benign recharts width/height warning on chart container during navigation).",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Dashboard", "issues": ["recharts ResponsiveContainer logs a width(-1) height(-1) warning during the first render before the chart container is measured. Cosmetic only; chart renders fine after layout settles."]}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/backend_test.py",
+    "/app/test_reports/pytest/pytest_results.xml"
+  ],
+  "action_items": [
+    "Optional: add a minHeight on the chart wrapper to silence recharts width/height warning on first paint."
+  ],
+  "critical_code_review_comments": [
+    "server.py simulator_toggle: cancelling the simulator task does not await its termination; if a tick is mid-insert it may insert one extra event after disable. Low risk for demo.",
+    "server.py decide_budget_request: 'decision' is normalized to lower-case but validator allows any 2xx-bound value before status check; consider validating via Pydantic Literal['approved','rejected'] for stricter 422.",
+    "server.py list_budgets: looks up managers by group_id but the response field budgets contains scope_id (==group_id) — works, but the implicit coupling assumes scope_type=group; if scope_type expands later (department/org), manager lookup will silently return None. Add a guard or scope-aware lookup.",
+    "FastAPI on_event('startup'/'shutdown') is deprecated; migrate to lifespan context manager.",
+    "Frontend: Dashboard 'Monthly budget pulse' shows up to 6 cards per spec but the rendered grid layout already accommodates 6. Selector returned 7 dashboard-budget-* cards in DOM — verify slicing intent matches the design (top-N over-budget vs first 6).",
+    "Reseed handler is destructive without any confirmation prompt on the API — fine for demo; document as such."
+  ],
+  "updated_files": ["/app/backend/tests/backend_test.py"],
+  "success_rate": {"backend": "100% (35/35 pytest)", "frontend": "100% (Dashboard live strip + budget pulse, Budgets list + filter + request modal + approve + reject, sidebar nav, simulator toggle, .surface regression all verified)"},
+  "test_credentials": "None — open access. Seeded managers/groups used.",
+  "seed_data_creation": "Used auto-seed + /api/admin/reseed; verified budgets=9 and budget_requests=[] after reseed.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "backend_test.py at /app/backend/tests/backend_test.py is the source of truth — 35 tests covering health, org, dashboard (summary/timeseries/breakdown/model-mix/source-mix), recent events, API+OTEL ingestion, budgets (list+update), budget-requests (create/list filter/approve/reject/already-decided), realtime (live/live-users/feed/simulator toggle with 10s wait verifying OTEL events appear), and reseed. Run: pytest /app/backend/tests/backend_test.py -v. Note: the simulator test toggles ON->OFF->ON and sleeps 12s; if you disable DISABLE_SIM env or the sim is already on at boot the test still passes because the toggle is idempotent.",
+  "rca of the issue": "No bugs found in this iteration. Previous clipboard try/catch nit is confirmed fixed (no console error overlay when toggling format/copy on OTEL Setup or Ingestion pages during testing)."
+}

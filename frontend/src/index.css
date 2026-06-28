@@ -71,9 +71,11 @@ body {
   font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 }
 
-.surface {
-  background: var(--bg-surface);
-  border: 1px solid var(--border-default);
+@layer components {
+  .surface {
+    background: var(--bg-surface);
+    border: 1px solid var(--border-default);
+  }
 }
 
 .brand-text { color: var(--brand); }

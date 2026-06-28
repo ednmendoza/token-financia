@@ -1,5 +1,5 @@
 import { NavLink, Outlet, useLocation } from "react-router-dom";
-import { LayoutDashboard, Inbox, Terminal, RefreshCw } from "lucide-react";
+import { LayoutDashboard, Inbox, Terminal, RefreshCw, Wallet } from "lucide-react";
 import { NAV } from "@/constants/testIds";
 import { http } from "@/lib/api";
 import { toast } from "sonner";
@@ -7,6 +7,7 @@ import { useState } from "react";
 
 const navItems = [
   { to: "/", label: "Overview", icon: LayoutDashboard, testid: NAV.dashboard, end: true },
+  { to: "/budgets", label: "Budgets", icon: Wallet, testid: NAV.budgets },
   { to: "/ingestion", label: "Ingestion", icon: Inbox, testid: NAV.ingestion },
   { to: "/otel-setup", label: "OTEL Setup", icon: Terminal, testid: NAV.otel },
 ];

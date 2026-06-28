@@ -45,7 +45,7 @@ export default function UsageTimeSeries({ data }) {
         </div>
         <div className="text-xs font-mono text-slate-500">last 14d</div>
       </div>
-      <div style={{ width: "100%", height: 280 }}>
+      <div style={{ width: "100%", height: 280, minHeight: 280 }}>
         <ResponsiveContainer>
           <AreaChart data={series} margin={{ top: 8, right: 16, bottom: 0, left: -8 }}>
             <defs>

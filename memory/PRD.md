@@ -28,6 +28,25 @@
 - **Frontend**: React 19 + React Router 7 + Recharts + Tailwind + Shadcn/UI on port 3000. Swiss & High-Contrast theme (Chivo + IBM Plex Sans + JetBrains Mono).
 - **Seed**: 4 departments × 2-3 groups × ~5 users with 30 days of randomised usage events on first startup.
 
+## Implemented (2026-02 v2)
+- **Real-time OTEL strip on Dashboard**: live tokens / cost / active users / OTEL events / top spender, polled every 5s. Animated scrolling event ticker. Pulsing green dot + Pause/Resume control for the demo OTEL simulator.
+- **OTEL live simulator**: backend async task writing 1-3 synthetic OTEL events every 5-9 s; toggleable via `/api/realtime/simulator?enabled=true|false`. Auto-starts unless `DISABLE_SIM` env is set.
+- **Budget engine**: per-group monthly USD limits seeded for all 9 groups. `GET /api/budgets` returns spent_usd, remaining_usd, pct_used, status (healthy / warning / over). `PATCH /api/budgets/{id}` updates a limit.
+- **Budget increase request workflow**: managers submit a request via the Budgets page (`POST /api/budget-requests`); admins approve or reject inline. Approval automatically raises the underlying group budget; rejection leaves it untouched.
+- **Budgets page** (`/budgets`): 4 top metrics, department filter, 9 BudgetCards with progress bars, increase modal (Shadcn Dialog), requests table with three status tabs.
+- **Dashboard "Monthly budget pulse" widget**: top-6 budget cards inline, each linking to /budgets.
+- **Sidebar Budgets nav item**.
+- **Bug fix**: `.surface` moved into `@layer components` so Tailwind background utilities (e.g. dark accent cards) reliably override it.
+- **Quality fix**: clipboard `navigator.clipboard.writeText` calls are now `try/catch`-wrapped on the Ingestion and OTEL Setup pages.
+
+## Prioritised backlog (updated)
+- **P1** — Per-user budget tier with auto-throttle (block requests once user exceeds personal share).
+- **P1** — Email/Slack notification when a budget hits 80% / 100% and when a budget request is submitted or decided.
+- **P1** — Real OTLP/HTTP-protobuf receiver compatible with the OpenTelemetry SDK directly (current OTEL receiver accepts a simplified JSON envelope).
+- **P2** — Cost forecasting based on current trajectory; flag groups that will exceed their budget by month-end.
+- **P2** — CSV export of any drill-down or recent events table.
+- **P2** — Auth (JWT or Emergent Google) so cost data isn't world-readable on a public URL; gate Approve/Reject behind an admin role.
+
 ## Implemented (2026-02-XX, initial MVP)
 - Dashboard page with 4 KPIs, stacked area time-series, model spend distribution, drill-down table (toggle: department / group / manager / individual) and 4 range options (1d / 7d / 14d / 30d).
 - Ingestion page with API + OTEL snippets, copy-to-clipboard, live test POST button, live recent-events feed (auto-refresh 30s) and source filter (ALL/API/OTEL).

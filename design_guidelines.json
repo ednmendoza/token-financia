@@ -1,0 +1,119 @@
+{
+  "theme": "LIGHT",
+  "archetype": "4 (Swiss & High-Contrast)",
+  "emotion": "Objective, Truthful, Precise, High-Fidelity",
+  "typography": {
+    "fonts": {
+      "headings": "Chivo",
+      "body": "IBM Plex Sans",
+      "monospace": "JetBrains Mono"
+    },
+    "hierarchy": {
+      "h1": "text-4xl tracking-tighter font-black text-slate-950",
+      "h2": "text-2xl tracking-tight font-bold text-slate-900",
+      "h3": "text-xl tracking-tight font-medium text-slate-900",
+      "h4": "text-sm tracking-[0.2em] uppercase font-bold text-slate-500",
+      "body": "text-sm leading-relaxed text-slate-700",
+      "data": "font-mono text-sm font-medium tracking-tight"
+    }
+  },
+  "colors": {
+    "background": {
+      "main": "#F8F9FA",
+      "surface": "#FFFFFF",
+      "surface_alt": "#F1F5F9"
+    },
+    "text": {
+      "primary": "#05050A",
+      "secondary": "#475569",
+      "muted": "#64748B",
+      "inverse": "#FFFFFF"
+    },
+    "border": {
+      "default": "#E2E8F0",
+      "focus": "#002FA7"
+    },
+    "brand": {
+      "primary": "#002FA7",
+      "primary_hover": "#002277",
+      "destructive": "#FF3B30",
+      "warning": "#FFCC00",
+      "success": "#34C759"
+    },
+    "charts": {
+      "sonnet": "#002FA7",
+      "opus": "#05050A",
+      "haiku": "#94A3B8"
+    }
+  },
+  "spacing_and_layout": {
+    "philosophy": "Compact grids, strict hierarchy, dense data.",
+    "container": "p-6 md:p-8 lg:p-12",
+    "bento_grid": "grid grid-cols-1 md:grid-cols-4 gap-4",
+    "widgets": {
+      "summary": "col-span-1",
+      "primary_chart": "col-span-3",
+      "feed": "col-span-1 row-span-2"
+    }
+  },
+  "surface_strategy": {
+    "cards": "bg-white border border-slate-200 rounded-none shadow-none",
+    "hover_state": "hover:-translate-y-px hover:border-slate-400 transition-transform duration-200",
+    "headers": "bg-white/80 backdrop-blur-xl border-b border-slate-200"
+  },
+  "components": {
+    "buttons": {
+      "primary": "bg-[#002FA7] text-white hover:bg-[#002277] rounded-none px-6 py-2 font-medium transition-colors",
+      "secondary": "bg-white text-[#05050A] border border-slate-200 hover:bg-slate-50 hover:text-[#002FA7] rounded-none px-6 py-2 transition-colors"
+    },
+    "inputs": {
+      "default": "border-slate-200 bg-white rounded-none px-4 py-2 focus:ring-2 focus:ring-[#002FA7]/20 focus:border-[#002FA7] text-sm"
+    },
+    "tables": {
+      "wrapper": "w-full border-collapse text-sm",
+      "header": "border-b-2 border-slate-900 text-left py-3 font-bold text-slate-950 uppercase tracking-wider text-xs",
+      "row": "border-b border-slate-200 hover:bg-slate-50 transition-colors",
+      "cell": "py-3 px-4"
+    },
+    "badges": {
+      "anomaly": "bg-[#FF3B30]/10 text-[#FF3B30] border border-[#FF3B30]/20 px-2 py-0.5 text-xs font-mono font-bold",
+      "active": "bg-[#002FA7]/10 text-[#002FA7] border border-[#002FA7]/20 px-2 py-0.5 text-xs font-mono font-bold"
+    }
+  },
+  "pages_instructions": {
+    "dashboard": {
+      "layout": "Control Room Grid. 4 top KPI cards (Total Tokens, Total Cost, Active Users, Top Model). Below that, a 3-col Token/Cost time-series chart and a 1-col Model Breakdown. Bottom section: full-width data-dense drill-down table.",
+      "kpi_cards": "Cardless look with strict 1px border. Big numbers in JetBrains Mono.",
+      "table_interaction": "Drill-down behavior. Clicking a row (Department) expands or navigates to Group > Manager > Individual. Sortable columns. Use sparklines in the trend column if possible, otherwise use numeric delta (+5% in red/green)."
+    },
+    "ingestion_otel": {
+      "layout": "Two-column split. Left: Documentation & Form generator. Right: Sticky terminal window displaying the generated code snippet.",
+      "terminal_snippet": "Retro-Futurism terminal look: deep black bg (#05050A), JetBrains mono text, syntax highlighted in white/grey/blue. Includes the full sequence of export commands from Claude docs.",
+      "generator_form": "Inputs for OTLP Endpoint, Exporter (otlp/console/prometheus), Protocol (grpc/http). Automatically updates the snippet on the right."
+    }
+  },
+  "testing": {
+    "rules": "All interactive elements MUST have a data-testid attribute.",
+    "examples": [
+      "data-testid='kpi-total-tokens'",
+      "data-testid='drilldown-table-row'",
+      "data-testid='otel-generate-btn'"
+    ]
+  },
+  "assets": {
+    "icons_library": "@phosphor-icons/react",
+    "image_urls": [
+      {
+        "url": "https://images.unsplash.com/photo-1532456745301-b2c645d8b80d?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NTYxODh8MHwxfHNlYXJjaHwzfHxhYnN0cmFjdCUyMGFyY2hpdGVjdHVyYWwlMjBncmlkfGVufDB8fHx8MTc4MjY2MzQyM3ww&ixlib=rb-4.1.0&q=85",
+        "description": "white concrete building facade pattern",
+        "category": "background_texture",
+        "instructions": "Use with 5% opacity and mix-blend-multiply on the OTEL Setup page header to add subtle architectural texture to the technical page."
+      }
+    ]
+  },
+  "technical_notes": {
+    "charts": "Use Recharts. Style them with sharp lines, no curved tension (type='linear'), 1px stroke, no generic tooltips (build custom minimal HTML tooltips).",
+    "file_type": "Ensure all implementations are in .js files. Do not use TypeScript (.tsx).",
+    "mcp": "Do not build complex interactive components from scratch; utilize Shadcn UI and customize its Tailwind classes to fit the Swiss High-Contrast theme."
+  }
+}

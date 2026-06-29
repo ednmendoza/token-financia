@@ -20,8 +20,8 @@ from pathlib import Path
 from typing import Any
 
 from dotenv import load_dotenv
-from fastapi import APIRouter, FastAPI, HTTPException, Query
-from fastapi.responses import StreamingResponse
+from fastapi import APIRouter, FastAPI, HTTPException, Query, Request
+from fastapi.responses import Response, StreamingResponse
 from motor.motor_asyncio import AsyncIOMotorClient
 from pydantic import BaseModel, Field
 from starlette.middleware.cors import CORSMiddleware
@@ -207,102 +207,52 @@ async def ingest_usage(payload: UsageIngest):
 
 
 # ---------------------------------------------------------------------------
-# Ingestion: OTEL receiver
+# Ingestion: OTEL receiver (proxy to dedicated otel_target server on :8002)
 # ---------------------------------------------------------------------------
-@api.post("/ingest/otel")
-async def ingest_otel(batch: OtelBatch):
-    """Accept a batch of OTLP-style Claude Code metrics.
+import httpx as _httpx
 
-    Claude Code exports `claude_code.token.usage` with `type` in
-    {input, output, cacheRead, cacheCreation} and `model` attribute.
-    We group by (session_id + timestamp bucket + model) into a single event row.
-    """
-    grouped: dict[tuple, dict] = {}
-    accepted = 0
-    skipped = 0
+OTEL_TARGET_INTERNAL = os.environ.get("OTEL_TARGET_INTERNAL", "http://127.0.0.1:8002")
 
-    res = batch.resource_attributes or {}
-    res_email = res.get("user.email") or res.get("enduser.id")
-    res_dept = res.get("department")
 
-    for m in batch.metrics:
-        attrs = {**res, **(m.attributes or {})}
-        email = attrs.get("user.email") or attrs.get("enduser.id") or res_email
-        if not email:
-            skipped += 1
-            continue
-        user = await _resolve_user(email)
-        if not user:
-            skipped += 1
-            continue
-
-        model = attrs.get("model") or "claude-sonnet-4-5"
-        session_id = attrs.get("session.id") or str(uuid.uuid4())
-        ts = m.timestamp or now_iso()
-        bucket_key = (user["id"], session_id, model, ts[:13])  # hour bucket
-
-        evt = grouped.setdefault(
-            bucket_key,
-            {
-                "id": str(uuid.uuid4()),
-                "user_id": user["id"],
-                "manager_id": user["manager_id"],
-                "group_id": user["group_id"],
-                "department_id": user["department_id"],
-                "model": model,
-                "input_tokens": 0,
-                "output_tokens": 0,
-                "cache_read_tokens": 0,
-                "cache_creation_tokens": 0,
-                "total_tokens": 0,
-                "cost_usd": 0.0,
-                "source": "OTEL",
-                "session_id": session_id,
-                "timestamp": ts,
-                "otel_department": res_dept,
-            },
-        )
-
-        if m.metric_name == "claude_code.token.usage":
-            tok_type = (attrs.get("type") or "").lower()
-            v = int(m.value)
-            if tok_type == "input":
-                evt["input_tokens"] += v
-            elif tok_type == "output":
-                evt["output_tokens"] += v
-            elif tok_type in ("cacheread", "cache_read"):
-                evt["cache_read_tokens"] += v
-            elif tok_type in ("cachecreation", "cache_creation"):
-                evt["cache_creation_tokens"] += v
-            else:
-                evt["input_tokens"] += v
-        elif m.metric_name == "claude_code.cost.usage":
-            evt["cost_usd"] += float(m.value)
-        accepted += 1
-
-    # Finalise: compute cost where not provided & total
-    docs = []
-    for evt in grouped.values():
-        evt["total_tokens"] = (
-            evt["input_tokens"]
-            + evt["output_tokens"]
-            + evt["cache_read_tokens"]
-            + evt["cache_creation_tokens"]
-        )
-        if evt["cost_usd"] <= 0 and evt["total_tokens"] > 0:
-            evt["cost_usd"] = compute_cost(
-                evt["model"],
-                evt["input_tokens"],
-                evt["output_tokens"],
-                evt["cache_read_tokens"],
-                evt["cache_creation_tokens"],
+@api.api_route(
+    "/otel-receiver/{path:path}",
+    methods=["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"],
+)
+async def otel_proxy(path: str, request: Request):
+    """Forward any /api/otel-receiver/* request to the dedicated OTEL target."""
+    url = f"{OTEL_TARGET_INTERNAL}/{path}"
+    body = await request.body()
+    headers = {
+        k: v
+        for k, v in request.headers.items()
+        if k.lower() not in ("host", "content-length", "connection")
+    }
+    try:
+        async with _httpx.AsyncClient(timeout=30.0) as forwarder:
+            r = await forwarder.request(
+                request.method,
+                url,
+                content=body,
+                headers=headers,
+                params=request.query_params,
             )
-        docs.append(evt)
+    except _httpx.RequestError as e:
+        raise HTTPException(status_code=502, detail=f"OTEL target unreachable: {e}")
+    content_type = r.headers.get("content-type", "application/json")
+    return Response(content=r.content, status_code=r.status_code, media_type=content_type)
 
-    if docs:
-        await db.usage_events.insert_many(docs)
 
-    return {"accepted_metrics": accepted, "skipped": skipped, "events_written": len(docs)}
+@api.post("/ingest/otel")
+async def ingest_otel_legacy(request: Request):
+    """Backwards-compatible alias that forwards to the dedicated OTEL target."""
+    body = await request.body()
+    url = f"{OTEL_TARGET_INTERNAL}/v1/ingest"
+    try:
+        async with _httpx.AsyncClient(timeout=30.0) as forwarder:
+            r = await forwarder.post(url, content=body, headers={"content-type": "application/json"})
+    except _httpx.RequestError as e:
+        raise HTTPException(status_code=502, detail=f"OTEL target unreachable: {e}")
+    return Response(content=r.content, status_code=r.status_code, media_type="application/json")
 
 
 # ---------------------------------------------------------------------------

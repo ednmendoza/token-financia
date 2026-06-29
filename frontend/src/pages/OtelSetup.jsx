@@ -116,10 +116,37 @@ function colourLine(line) {
   return <span>{line}</span>;
 }
 
+function ArchNode({ label, sub, accent, highlight }) {
+  return (
+    <div
+      className={`border p-3 text-center flex flex-col justify-center ${
+        accent
+          ? "bg-[#05050A] text-white border-[#05050A]"
+          : highlight
+          ? "border-[#002FA7] bg-[#002FA7]/5"
+          : "border-slate-200 bg-white"
+      }`}
+    >
+      <div className={`text-[10px] uppercase tracking-[0.2em] font-bold ${accent ? "text-slate-300" : "text-slate-500"}`}>
+        {label}
+      </div>
+      <div className={`mt-1.5 text-xs font-mono ${accent ? "text-white" : highlight ? "text-[#002FA7] font-bold" : "text-slate-700"}`}>
+        {sub}
+      </div>
+    </div>
+  );
+}
+
+function ArchArrow() {
+  return (
+    <div className="hidden md:flex items-center justify-center font-mono text-slate-400 text-xl">→</div>
+  );
+}
+
 export default function OtelSetup() {
   const defaultEndpoint = process.env.REACT_APP_BACKEND_URL
-    ? `${process.env.REACT_APP_BACKEND_URL}`
-    : "http://localhost:4318";
+    ? `${process.env.REACT_APP_BACKEND_URL}/api/otel-receiver/v1/ingest`
+    : "http://localhost:8002/v1/ingest";
 
   const [cfg, setCfg] = useState({
     endpoint: defaultEndpoint,
@@ -178,6 +205,23 @@ export default function OtelSetup() {
               Reference docs ↗
             </a>
           </p>
+        </div>
+      </div>
+
+      {/* Architecture pipeline */}
+      <div className="surface p-5 mb-8">
+        <div className="text-[10px] uppercase tracking-[0.2em] font-bold text-slate-500 mb-3">Architecture</div>
+        <div className="grid grid-cols-1 md:grid-cols-5 gap-2 items-stretch">
+          <ArchNode label="Frontend" sub=":3000 · React UI" />
+          <ArchArrow />
+          <ArchNode label="API server" sub=":8001 · FastAPI · dashboards / budgets / Anthropic sync" accent />
+          <ArchArrow />
+          <ArchNode label="OTEL target" sub=":8002 · dedicated receiver process" highlight />
+        </div>
+        <div className="text-[11px] font-mono text-slate-500 mt-3">
+          The OTEL receiver runs as a separate supervised service. The API server exposes it externally via{" "}
+          <span className="text-slate-900">/api/otel-receiver/v1/ingest</span> so a single hostname stays in front, while the
+          two processes can be split across deployments at any time.
         </div>
       </div>
 

@@ -523,3 +523,100 @@ class TestCSVExports:
         header = lines[0]
         for col in ("timestamp", "source", "model", "total_tokens", "cost_usd"):
             assert col in header
+
+
+# --- Iteration 4: OTEL target proxy (split architecture) -----------------
+class TestOtelProxyArchitecture:
+    """Verify /api/otel-receiver/* proxies to the dedicated :8002 service
+    and the legacy /api/ingest/otel still works as a thin proxy alias."""
+
+    def test_proxy_healthz(self, client):
+        r = client.get(f"{API}/otel-receiver/healthz", timeout=15)
+        assert r.status_code == 200, r.text
+        d = r.json()
+        assert d.get("status") == "ok"
+        assert d.get("mongo") == "up"
+
+    def test_proxy_root_metadata(self, client):
+        r = client.get(f"{API}/otel-receiver/", timeout=15)
+        assert r.status_code == 200, r.text
+        d = r.json()
+        assert d.get("service") == "otel-target"
+        assert "expected_metrics" in d
+        assert "claude_code.token.usage" in d["expected_metrics"]
+        assert "claude_code.cost.usage" in d["expected_metrics"]
+
+    def test_proxy_ingest_writes_events(self, client, seeded_users):
+        # Snapshot current OTEL event count
+        r0 = client.get(f"{API}/events/recent", params={"limit": 200, "source": "OTEL"}, timeout=20)
+        assert r0.status_code == 200
+        before_ids = {row["id"] for row in r0.json()}
+
+        email = seeded_users[2]["email"] if len(seeded_users) > 2 else seeded_users[0]["email"]
+        session_id = f"TEST_proxy_{uuid.uuid4().hex[:8]}"
+        payload = {
+            "resource_attributes": {
+                "user.email": email,
+                "department": "Engineering",
+                "service.name": "claude-code",
+            },
+            "metrics": [
+                {"metric_name": "claude_code.token.usage", "value": 4321,
+                 "attributes": {"type": "input", "model": "claude-sonnet-4-5", "session.id": session_id}},
+                {"metric_name": "claude_code.token.usage", "value": 765,
+                 "attributes": {"type": "output", "model": "claude-sonnet-4-5", "session.id": session_id}},
+                {"metric_name": "claude_code.cost.usage", "value": 0.12,
+                 "attributes": {"model": "claude-sonnet-4-5", "session.id": session_id}},
+            ],
+        }
+        r = client.post(f"{API}/otel-receiver/v1/ingest", json=payload, timeout=20)
+        assert r.status_code == 200, r.text
+        d = r.json()
+        assert d.get("receiver") == "otel-target:8002"
+        assert d.get("events_written", 0) >= 1
+        assert d.get("accepted_metrics", 0) == 3
+
+        # Verify event is persisted in Mongo via /api/events/recent
+        r2 = client.get(f"{API}/events/recent", params={"limit": 200, "source": "OTEL"}, timeout=20)
+        assert r2.status_code == 200
+        rows = r2.json()
+        matching = [row for row in rows if row.get("session_id") == session_id]
+        assert matching, "new OTEL event with our session_id not found in /api/events/recent"
+        new_ids = {row["id"] for row in rows} - before_ids
+        assert new_ids, "expected at least one new event id after proxy ingest"
+
+    def test_proxy_ingest_skips_unknown_email(self, client):
+        payload = {
+            "resource_attributes": {"user.email": f"TEST_unknown_{uuid.uuid4().hex[:6]}@nowhere.dev"},
+            "metrics": [
+                {"metric_name": "claude_code.token.usage", "value": 50,
+                 "attributes": {"type": "input", "model": "claude-sonnet-4-5"}}
+            ],
+        }
+        r = client.post(f"{API}/otel-receiver/v1/ingest", json=payload, timeout=20)
+        assert r.status_code == 200, r.text
+        d = r.json()
+        assert d.get("receiver") == "otel-target:8002"
+        assert d.get("skipped", 0) >= 1
+        assert d.get("events_written", 0) == 0
+
+    def test_legacy_ingest_otel_proxies_to_target(self, client, seeded_users):
+        """Backwards compatibility: /api/ingest/otel still works and now
+        carries the receiver='otel-target:8002' marker proving the proxy
+        forwarded to the dedicated service."""
+        email = seeded_users[0]["email"]
+        session_id = f"TEST_legacy_{uuid.uuid4().hex[:8]}"
+        payload = {
+            "resource_attributes": {"user.email": email, "department": "Engineering"},
+            "metrics": [
+                {"metric_name": "claude_code.token.usage", "value": 222,
+                 "attributes": {"type": "input", "model": "claude-sonnet-4-5", "session.id": session_id}},
+            ],
+        }
+        r = client.post(f"{API}/ingest/otel", json=payload, timeout=20)
+        assert r.status_code == 200, r.text
+        d = r.json()
+        assert d.get("receiver") == "otel-target:8002", (
+            f"legacy endpoint did not proxy to dedicated target: {d}"
+        )
+        assert d.get("events_written", 0) >= 1

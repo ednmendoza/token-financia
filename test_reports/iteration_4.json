@@ -1,0 +1,33 @@
+{
+  "summary": "Iteration 4 (OTEL ingest split into dedicated :8002 service + transparent /api/otel-receiver proxy) fully validated. Backend: 53/53 pytest pass (48 prior + 5 new in TestOtelProxyArchitecture). Supervisor reports otel_target RUNNING alongside backend, frontend, mongodb. Direct internal calls to http://127.0.0.1:8002/healthz returns {status:ok, mongo:up} and GET / returns {service:'otel-target', version:'1.0.0', expected_metrics:['claude_code.token.usage','claude_code.cost.usage']}. External proxy GET /api/otel-receiver/healthz and GET /api/otel-receiver/ both return identical payloads (200) confirming transparent proxy. POST /api/otel-receiver/v1/ingest with a real seeded email returns receiver='otel-target:8002', accepted_metrics=3, events_written>=1, and the new event is queryable via GET /api/events/recent?source=OTEL with matching session_id within seconds. Unknown email returns skipped>=1, events_written=0. Backwards compatibility: POST /api/ingest/otel still 200s and response includes receiver='otel-target:8002' proving the legacy alias forwards to the dedicated target. Regression: all prior iteration 3 tests (Anthropic Admin, CSV exports x6, Budgets, Realtime, Reseed, IngestAPI, original IngestOTEL) still green. Frontend: /ingestion shows the OTEL curl snippet pointing at /api/otel-receiver/v1/ingest (legacy /api/ingest/otel absent). /otel-setup shows the new Architecture panel with three nodes (Frontend :3000, API server :8001, OTEL target :8002) with arrows; OTLP endpoint input is prefilled with https://token-tracker-83.preview.emergentagent.com/api/otel-receiver/v1/ingest; live .sh config snippet on the right contains 'export OTEL_EXPORTER_OTLP_ENDPOINT=https://.../api/otel-receiver/v1/ingest'.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "AnthropicSync — Manual sync date range", "issues": ["Carry-over from iteration 3: still uses browser-native <input type=date> instead of shadcn DatePicker. Cosmetic only."]}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/backend_test.py",
+    "/app/test_reports/pytest/pytest_results.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "backend/server.py otel_proxy forwards arbitrary headers but does NOT propagate response headers (only content-type). For OTLP-HTTP this is fine, but Set-Cookie / Retry-After / WWW-Authenticate would be dropped if the upstream ever sets them. Consider whitelisting more passthrough response headers.",
+    "ingest_otel_legacy hard-codes content-type='application/json' on the forwarded request, ignoring whatever the original client sent. Acceptable because the legacy endpoint always took JSON, but inconsistent with otel_proxy which preserves the original content-type.",
+    "OtelMetric / OtelBatch models remain defined in backend/server.py but are no longer referenced by any route (dead code). Safe to delete to avoid confusion about which definition is authoritative — only the copy in /app/otel_target/server.py is wired up.",
+    "otel_target/server.py imports compute_cost via sys.path.insert on the backend directory, which couples the dedicated service to the backend package layout. A small shared module (e.g., /app/common/pricing.py) would be cleaner and let the OTEL target be relocated independently.",
+    "/etc/supervisor/conf.d/otel_target.conf runs uvicorn with --reload in production — fine for preview but should be removed for deploy.",
+    "FastAPI @app.on_event('shutdown') in otel_target/server.py is deprecated (same as backend); migrate to lifespan when convenient.",
+    "otel_proxy returns HTTPException(502) on _httpx.RequestError but does not log the failure — add logger.warning to make outages visible in supervisor logs."
+  ],
+  "updated_files": ["/app/backend/tests/backend_test.py"],
+  "success_rate": {"backend": "100% (53/53 pytest)", "frontend": "100% (Ingestion snippet + OTEL Setup architecture diagram + default endpoint + live config snippet all verified; iteration 3 frontend pages untouched)"},
+  "test_credentials": "None — open access. Tests look up a seeded email via GET /api/org/users.",
+  "seed_data_creation": "No new seed required; tests reuse seeded users from iteration 2.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "backend_test.py at /app/backend/tests/backend_test.py now has 53 tests. New class TestOtelProxyArchitecture (5 tests) exercises: proxy healthz, proxy root metadata, end-to-end proxy ingest + Mongo persistence verification, unknown-email skip path, legacy /api/ingest/otel still proxying. The 5 new tests rely on otel_target service being up on 127.0.0.1:8002; if those tests fail first, check `sudo supervisorctl status otel_target` and tail /var/log/supervisor/otel_target.{err,out}.log. The legacy proxy now ALWAYS returns receiver='otel-target:8002' — any prior test that asserted absence of this field would break (none did). Frontend: ingest-copy-otel button uses the navigator.clipboard API which returns empty in headless Playwright due to focus; the snippet text in the DOM was used as the source of truth and confirmed correct.",
+  "rca of the issue": "No bugs found in iteration 4. The split architecture works correctly: (1) supervisor cleanly manages the additional otel_target program, (2) the FastAPI api_route proxy preserves request method/body/query/content-type and returns the upstream status code+body verbatim, (3) Mongo writes happen on :8002 against the same DB/MONGO_URL so /api/events/recent on :8001 sees them immediately, (4) the legacy POST /api/ingest/otel was successfully rewritten as a thin proxy so external callers experience zero behaviour change except the new receiver marker."
+}

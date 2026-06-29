@@ -23,7 +23,7 @@ const apiSnippet = (endpoint) => `curl -X POST '${endpoint}/api/ingest/usage' \\
     "session_id": "sess_demo_001"
   }'`;
 
-const otelSnippet = (endpoint) => `curl -X POST '${endpoint}/api/ingest/otel' \\
+const otelSnippet = (endpoint) => `curl -X POST '${endpoint}/api/otel-receiver/v1/ingest' \\
   -H 'Content-Type: application/json' \\
   -d '{
     "resource_attributes": {

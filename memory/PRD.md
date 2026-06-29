@@ -28,7 +28,14 @@
 - **Frontend**: React 19 + React Router 7 + Recharts + Tailwind + Shadcn/UI on port 3000. Swiss & High-Contrast theme (Chivo + IBM Plex Sans + JetBrains Mono).
 - **Seed**: 4 departments × 2-3 groups × ~5 users with 30 days of randomised usage events on first startup.
 
-## Implemented (2026-02 v2)
+## Implemented (2026-02 v3 — multi-server split)
+- **Dedicated OTEL target server**: a separate FastAPI process at `/app/otel_target/server.py` runs on port `:8002` under its own supervisor program (`/etc/supervisor/conf.d/otel_target.conf`).
+- Main API server (port `:8001`) no longer owns the OTEL receive logic; it exposes the dedicated target externally via a transparent proxy at **`POST /api/otel-receiver/v1/ingest`** (and a backwards-compatible alias at `POST /api/ingest/otel`). The proxy forwards method, body, headers, and query params.
+- New OTEL target health endpoint: `GET /api/otel-receiver/healthz`. Responses include `"receiver": "otel-target:8002"` so it's obvious where the metric landed.
+- OTEL Setup page now leads with a 3-node architecture diagram (Frontend :3000 → API :8001 → OTEL target :8002) and the live config defaults to the proxy URL.
+- Ingestion page snippet updated to point at `/api/otel-receiver/v1/ingest`.
+
+## Implemented (2026-02 v2 + iteration 3)
 - **Real-time OTEL strip on Dashboard**: live tokens / cost / active users / OTEL events / top spender, polled every 5s. Animated scrolling event ticker. Pulsing green dot + Pause/Resume control for the demo OTEL simulator.
 - **OTEL live simulator**: backend async task writing 1-3 synthetic OTEL events every 5-9 s; toggleable via `/api/realtime/simulator?enabled=true|false`. Auto-starts unless `DISABLE_SIM` env is set.
 - **Budget engine**: per-group monthly USD limits seeded for all 9 groups. `GET /api/budgets` returns spent_usd, remaining_usd, pct_used, status (healthy / warning / over). `PATCH /api/budgets/{id}` updates a limit.

@@ -2,12 +2,13 @@ import { useEffect, useState, useRef } from "react";
 import {
   fetchGripConfig, saveGripConfig, clearGripConfig, testGrip, syncGripUsers, pushGripUsage,
   fetchRipplingConfig, saveRipplingConfig, clearRipplingConfig, testRippling, syncRipplingWorkers, uploadRipplingCsv,
+  fetchNotifConfig, saveNotifEmail, saveNotifTeams, sendNotifTest,
 } from "@/lib/api";
 import { fmtDate, fmtNum } from "@/lib/format";
 import { toast } from "sonner";
 import {
   CheckCircle2, XCircle, RotateCw, KeyRound, CloudDownload, Upload, ArrowUpFromLine,
-  Cable, FileSpreadsheet, Plug,
+  Cable, FileSpreadsheet, Plug, Mail, MessageSquare, Send,
 } from "lucide-react";
 
 export default function Integrations() {
@@ -21,13 +22,17 @@ export default function Integrations() {
           Integrations
         </h1>
         <p className="text-sm text-slate-600 mt-2 max-w-2xl">
-          Sync your user census from Rippling or Grip, push utilization back to Grip, and import an org roster from a Rippling CSV export.
+          Sync your user census from Rippling or Grip, push utilization back to Grip, and route budget approvals to email + Microsoft Teams.
         </p>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <GripCard />
         <RipplingCard />
+      </div>
+
+      <div className="mt-8">
+        <NotificationsCard />
       </div>
 
       <div className="mt-8">
@@ -348,6 +353,139 @@ function Stat({ label, value }) {
     <div className="surface p-3">
       <div className="text-[10px] uppercase tracking-[0.18em] font-bold text-slate-500">{label}</div>
       <div className="kpi-number text-2xl mt-1">{fmtNum(value || 0)}</div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Notifications (Email via Resend + Microsoft Teams webhook)
+// ---------------------------------------------------------------------------
+function NotificationsCard() {
+  const [cfg, setCfg] = useState(null);
+  const [emailKey, setEmailKey] = useState("");
+  const [emailFrom, setEmailFrom] = useState("");
+  const [emailTo, setEmailTo] = useState("");
+  const [teamsUrl, setTeamsUrl] = useState("");
+  const [busy, setBusy] = useState(null);
+
+  const load = () => fetchNotifConfig().then(setCfg);
+  useEffect(() => { load(); }, []);
+
+  const saveEmail = async (e) => {
+    e.preventDefault();
+    setBusy("email");
+    try {
+      await saveNotifEmail({
+        provider: "resend",
+        api_key: emailKey,
+        from_email: emailFrom,
+        to_emails: emailTo.split(",").map((s) => s.trim()).filter(Boolean),
+      });
+      toast.success("Email channel saved");
+      setEmailKey(""); load();
+    } catch (e2) {
+      toast.error(e2?.response?.data?.detail || "Email save failed");
+    } finally { setBusy(null); }
+  };
+
+  const saveTeams = async (e) => {
+    e.preventDefault();
+    setBusy("teams");
+    try {
+      await saveNotifTeams({ webhook_url: teamsUrl });
+      toast.success("Teams webhook saved");
+      setTeamsUrl(""); load();
+    } catch (e2) {
+      toast.error(e2?.response?.data?.detail || "Teams save failed");
+    } finally { setBusy(null); }
+  };
+
+  const sendTest = async () => {
+    setBusy("test");
+    try {
+      const r = await sendNotifTest();
+      toast.success(`Email: ${r.email} · Teams: ${r.teams}`);
+    } catch (e2) {
+      toast.error(e2?.response?.data?.detail || "Test send failed");
+    } finally { setBusy(null); }
+  };
+
+  const emCfg = cfg?.email || {};
+  const tmCfg = cfg?.teams || {};
+
+  return (
+    <div className="surface p-6" data-testid="notifications-card">
+      <Header
+        icon={<Send size={14} />}
+        title="Approval notifications"
+        subtitle="Fire email + Microsoft Teams alerts when a budget request is created or decided"
+      />
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mt-2">
+        {/* EMAIL */}
+        <div className="border border-slate-200 p-5">
+          <div className="flex items-center justify-between mb-3">
+            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.15em]">
+              <Mail size={13} /> Email (Resend)
+            </div>
+            {emCfg.configured ? <CheckCircle2 size={16} className="text-[#16A34A]" /> : <XCircle size={16} className="text-slate-400" />}
+          </div>
+          {emCfg.configured ? (
+            <div className="space-y-2 text-xs">
+              <div className="font-mono">Key · <span className="text-slate-900">{emCfg.masked_key}</span></div>
+              <div className="font-mono">From · <span className="text-slate-900">{emCfg.from_email}</span></div>
+              <div className="font-mono">To · <span className="text-slate-900">{(emCfg.to_emails || []).join(", ")}</span></div>
+              <button type="button" onClick={() => { setEmailKey(""); setEmailFrom(emCfg.from_email || ""); setEmailTo((emCfg.to_emails || []).join(", ")); saveNotifEmail({provider:"disabled"}).then(load); }}
+                className="mt-2 text-[10px] uppercase tracking-[0.15em] font-bold text-[#B91C1C] hover:underline">Disconnect</button>
+            </div>
+          ) : (
+            <form onSubmit={saveEmail} className="space-y-3">
+              <Field label="Resend API key">
+                <input type="password" autoComplete="off" className="input-clean w-full font-mono" placeholder="re_..." value={emailKey} onChange={(e) => setEmailKey(e.target.value)} data-testid="email-key" />
+              </Field>
+              <Field label="From email">
+                <input type="email" className="input-clean w-full font-mono" placeholder="alerts@yourdomain.com" value={emailFrom} onChange={(e) => setEmailFrom(e.target.value)} data-testid="email-from" />
+              </Field>
+              <Field label="Send to (comma-separated)">
+                <input type="text" className="input-clean w-full font-mono" placeholder="admin@acme.dev, finance@acme.dev" value={emailTo} onChange={(e) => setEmailTo(e.target.value)} data-testid="email-to" />
+              </Field>
+              <Btn type="submit" busy={busy === "email"} primary icon={<KeyRound size={11} />} label="Save email" testid="email-save" />
+            </form>
+          )}
+        </div>
+
+        {/* TEAMS */}
+        <div className="border border-slate-200 p-5">
+          <div className="flex items-center justify-between mb-3">
+            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.15em]">
+              <MessageSquare size={13} /> Microsoft Teams
+            </div>
+            {tmCfg.configured ? <CheckCircle2 size={16} className="text-[#16A34A]" /> : <XCircle size={16} className="text-slate-400" />}
+          </div>
+          {tmCfg.configured ? (
+            <div className="space-y-2 text-xs">
+              <div className="font-mono break-all">Webhook · <span className="text-slate-900">{tmCfg.masked_url}</span></div>
+              <button type="button" onClick={() => { saveNotifTeams({webhook_url:""}).then(load); }}
+                className="mt-2 text-[10px] uppercase tracking-[0.15em] font-bold text-[#B91C1C] hover:underline">Disconnect</button>
+            </div>
+          ) : (
+            <form onSubmit={saveTeams} className="space-y-3">
+              <Field label="Incoming webhook URL">
+                <input type="url" autoComplete="off" className="input-clean w-full font-mono" placeholder="https://outlook.office.com/webhook/..." value={teamsUrl} onChange={(e) => setTeamsUrl(e.target.value)} data-testid="teams-url" />
+                <div className="text-[10px] text-slate-500 mt-1">Create in Teams → channel → ⋯ → Workflows → Post to channel when webhook received.</div>
+              </Field>
+              <Btn type="submit" busy={busy === "teams"} primary icon={<MessageSquare size={11} />} label="Save webhook" testid="teams-save" />
+            </form>
+          )}
+        </div>
+      </div>
+
+      <div className="mt-5 flex items-center justify-between border-t border-slate-200 pt-4">
+        <div className="text-[11px] font-mono text-slate-500">
+          Fires automatically on budget-request create &amp; decide.
+        </div>
+        <Btn onClick={sendTest} busy={busy === "test"} icon={<Send size={11} />} label="Send test" testid="notif-test" />
+      </div>
     </div>
   );
 }

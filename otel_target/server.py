@@ -95,9 +95,34 @@ async def health():
         raise HTTPException(status_code=503, detail=f"mongo down: {e}")
 
 
+async def _record_raw(protocol: str, body: bytes, parsed_event_ids: list[str] | None = None, summary: dict | None = None) -> str:
+    """Persist the raw OTEL payload for replayability/audit before/after parsing."""
+    raw_id = str(uuid.uuid4())
+    doc = {
+        "id": raw_id,
+        "protocol": protocol,
+        "received_at": now_iso(),
+        "byte_count": len(body or b""),
+        "payload": body.decode("utf-8", errors="replace") if protocol == "json" else body.hex(),
+        "parsed_event_ids": parsed_event_ids or [],
+        "summary": summary or {},
+    }
+    await db.otel_raw.insert_one(doc)
+    return raw_id
+
+
 @app.post("/v1/ingest")
-async def ingest(batch: OtelBatch):
-    """Accept a batch of Claude Code OTLP-style metrics and write events."""
+async def ingest(request: Request):
+    """Accept a batch of Claude Code OTLP-style metrics (JSON envelope)."""
+    body = await request.body()
+    raw_id = await _record_raw("json", body)
+
+    try:
+        import json as _json
+        parsed = _json.loads(body) if body else {}
+        batch = OtelBatch(**parsed)
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Invalid JSON envelope: {e}")
     grouped: dict[tuple, dict] = {}
     accepted = 0
     skipped = 0
@@ -183,11 +208,18 @@ async def ingest(batch: OtelBatch):
     if docs:
         await db.usage_events.insert_many(docs)
 
+    event_ids = [d["id"] for d in docs]
+    await db.otel_raw.update_one(
+        {"id": raw_id},
+        {"$set": {"parsed_event_ids": event_ids, "summary": {"accepted": accepted, "skipped": skipped, "events_written": len(docs)}}},
+    )
+
     return {
         "accepted_metrics": accepted,
         "skipped": skipped,
         "events_written": len(docs),
         "receiver": "otel-target:8002",
+        "raw_audit_id": raw_id,
     }
 
 
@@ -334,10 +366,17 @@ async def ingest_otlp_protobuf(request: Request):
     if docs:
         await db.usage_events.insert_many(docs)
 
+    event_ids = [d["id"] for d in docs]
+    await db.otel_raw.update_one(
+        {"id": raw_id},
+        {"$set": {"parsed_event_ids": event_ids, "summary": {"accepted": accepted, "skipped": skipped, "events_written": len(docs)}}},
+    )
+
     return {
         "accepted_data_points": accepted,
         "skipped": skipped,
         "events_written": len(docs),
         "receiver": "otel-target:8002",
         "protocol": "otlp/http+protobuf",
+        "raw_audit_id": raw_id,
     }

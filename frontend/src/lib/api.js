@@ -40,6 +40,9 @@ export const toggleSimulator = (enabled) =>
 
 // --- Budgets ---
 export const fetchBudgets = () => http.get(`/budgets`).then((r) => r.data);
+export const fetchBudgetsByScope = (scope_type = "group", threshold = 0) =>
+  http.get(`/budgets/by-scope`, { params: { scope_type, threshold } }).then((r) => r.data);
+export const deriveBudgets = () => http.post(`/budgets/derive`).then((r) => r.data);
 export const updateBudget = (id, limit_usd) =>
   http.patch(`/budgets/${id}`, { limit_usd }).then((r) => r.data);
 
@@ -54,6 +57,15 @@ export const decideBudgetRequest = (id, payload) =>
 // --- Org ---
 export const fetchManagers = () => http.get(`/org/managers`).then((r) => r.data);
 export const fetchGroups = () => http.get(`/org/groups`).then((r) => r.data);
+
+// --- Notifications ---
+export const fetchNotifConfig = () => http.get(`/notifications/config`).then((r) => r.data);
+export const saveNotifEmail = (payload) => http.post(`/notifications/email`, payload).then((r) => r.data);
+export const saveNotifTeams = (payload) => http.post(`/notifications/teams`, payload).then((r) => r.data);
+export const sendNotifTest = () => http.post(`/notifications/test`).then((r) => r.data);
+
+// --- OTEL raw audit ---
+export const fetchOtelRaw = (limit = 25) => http.get(`/otel-raw`, { params: { limit } }).then((r) => r.data);
 
 // --- Anthropic Admin integration ---
 export const fetchAnthropicKeyStatus = () =>

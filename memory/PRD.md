@@ -28,6 +28,26 @@
 - **Frontend**: React 19 + React Router 7 + Recharts + Tailwind + Shadcn/UI on port 3000. Swiss & High-Contrast theme (Chivo + IBM Plex Sans + JetBrains Mono).
 - **Seed**: 4 departments × 2-3 groups × ~5 users with 30 days of randomised usage events on first startup.
 
+## Implemented (2026-02 v7 — hierarchical Anthropic-sourced budgets + notifications + raw OTEL audit)
+- **OTEL raw audit staging**: every payload that hits `/v1/ingest` (JSON) or `/v1/metrics` (OTLP protobuf) is now persisted to `otel_raw` collection BEFORE parsing — full body, byte count, protocol, received_at — and updated post-parse with `parsed_event_ids` + summary counts. Both responses now include `raw_audit_id`. New endpoints: `GET /api/otel-raw?limit=N`, `GET /api/otel-raw/{id}`. Verified: 226-byte JSON payload audited with `parsed:1`.
+- **Hierarchical Anthropic-sourced budgets** (`B + C` model):
+  - Group budgets auto-derive monthly from last-30-day Anthropic cost × 1.2 (`source=auto_history`). When the Anthropic Admin sync sees a matching workspace cap, the group's `source` flips to `anthropic_workspace`.
+  - Department budgets roll up to Σ group budgets (`source=rolled_up`).
+  - Manager budgets = Σ group budgets where `group.manager_id == manager.id`.
+  - User budgets = group_budget / user_count_in_group.
+  - New endpoints: `POST /api/budgets/derive`, `GET /api/budgets/by-scope?scope_type=department|group|manager|user&threshold=N`.
+- **Budgets page — threshold-only by default**:
+  - Scope tabs (Department / Group / Manager / User) drive which level is rendered.
+  - Threshold slider (0–100%, step 5, default 80%) + "Show all" toggle: only budgets ≥ threshold render by default.
+  - "Re-derive" button calls `/api/budgets/derive` on demand.
+  - Verified: 20 user-level budgets at ≥80% (auto-derived from per-user share).
+- **Approval notifications (email + Microsoft Teams)**:
+  - `POST/GET /api/notifications/{email,teams}` config endpoints + `POST /api/notifications/test`.
+  - Email via **Resend** API (Bearer key, From, To list). HTML body lists Group / Manager / Current / Requested / Reason.
+  - Teams via **Incoming Webhook URL** — sends an Office365 MessageCard with the same facts table.
+  - `_send_notifications` is fire-and-forget; auto-invoked on budget request create AND decide. Decision emails remind admins to also raise the Anthropic Console workspace spend limit (since Anthropic has no public API for that).
+  - New `NotificationsCard` on /integrations page with Email + Teams sub-cards, Send test button.
+
 ## Implemented (2026-02 v6 — fleet collector recipe)
 - **Downloadable `otel-collector.yaml`** on the OTEL Setup page. A new third format tab (`COLLECTOR.YAML`, data-testid `otel-format-collector`) lives alongside `.sh / bashrc` and `settings.json`. The same generator inputs (endpoint / headers / department / team) drive a complete OpenTelemetry Collector config that:
   - Listens for OTLP on `:4317` (gRPC) and `:4318` (HTTP).

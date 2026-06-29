@@ -420,3 +420,106 @@ class TestRealtime:
         feed = client.get(f"{API}/realtime/feed", params={"limit": 12}, timeout=20).json()
         # At least one recent OTEL event should be present
         assert any(row.get("source") == "OTEL" for row in feed)
+
+
+# --- Iteration 3: Anthropic Admin integration & CSV exports ---------------
+class TestAnthropicAdmin:
+    def test_key_status_unconfigured(self, client):
+        # Ensure clean state
+        client.delete(f"{API}/anthropic/key", timeout=20)
+        r = client.get(f"{API}/anthropic/key/status", timeout=20)
+        assert r.status_code == 200
+        assert r.json() == {"configured": False}
+
+    def test_save_key_bad_prefix(self, client):
+        r = client.post(f"{API}/anthropic/key", json={"admin_key": "sk-bad-key"}, timeout=20)
+        assert r.status_code == 400
+        assert "sk-ant-admin" in r.json().get("detail", "")
+        # Still unconfigured
+        s = client.get(f"{API}/anthropic/key/status", timeout=20)
+        assert s.json() == {"configured": False}
+
+    def test_save_key_bogus_admin_prefix(self, client):
+        # Real validation path against Anthropic — should not be 200
+        r = client.post(
+            f"{API}/anthropic/key",
+            json={"admin_key": "sk-ant-admin-this-is-not-a-real-key-xxxxxxxxx"},
+            timeout=45,
+        )
+        assert r.status_code != 200
+        assert r.status_code in (400, 401, 403, 502, 504)
+        # Not persisted
+        s = client.get(f"{API}/anthropic/key/status", timeout=20)
+        assert s.json() == {"configured": False}
+
+    def test_delete_key_noop_safe(self, client):
+        r = client.delete(f"{API}/anthropic/key", timeout=20)
+        assert r.status_code == 200
+        assert r.json() == {"configured": False}
+
+    def test_sync_without_key(self, client):
+        client.delete(f"{API}/anthropic/key", timeout=20)
+        r = client.post(
+            f"{API}/anthropic/sync",
+            json={"start_date": "2025-01-01", "end_date": "2025-01-02"},
+            timeout=20,
+        )
+        assert r.status_code == 400
+        assert "No Admin key" in r.json().get("detail", "")
+
+    def test_sync_history_array(self, client):
+        r = client.get(f"{API}/anthropic/syncs", timeout=20)
+        assert r.status_code == 200
+        assert isinstance(r.json(), list)
+
+    def test_summary_shape(self, client):
+        r = client.get(f"{API}/anthropic/summary", params={"days": 30}, timeout=20)
+        assert r.status_code == 200
+        d = r.json()
+        for k in (
+            "window_days", "total_tokens", "total_cost_usd",
+            "workspaces", "models", "by_workspace", "by_model", "last_sync",
+        ):
+            assert k in d
+        assert d["window_days"] == 30
+        assert isinstance(d["workspaces"], list)
+        assert isinstance(d["models"], list)
+        assert isinstance(d["by_workspace"], list)
+        assert isinstance(d["by_model"], list)
+
+
+# --- CSV exports ----------------------------------------------------------
+class TestCSVExports:
+    @pytest.mark.parametrize("dim", ["user", "department", "group", "manager"])
+    def test_utilization_csv(self, client, dim):
+        r = client.get(
+            f"{API}/export/utilization.csv",
+            params={"dimension": dim, "days": 7},
+            timeout=30,
+        )
+        assert r.status_code == 200
+        assert r.headers["content-type"].startswith("text/csv")
+        body = r.text
+        lines = [ln for ln in body.splitlines() if ln.strip()]
+        assert len(lines) >= 2, f"expected header+data, got {len(lines)} lines"
+        header = lines[0]
+        for col in ("dimension", "name", "email", "tokens"):
+            assert col in header
+
+    def test_budgets_csv(self, client):
+        r = client.get(f"{API}/export/budgets.csv", timeout=20)
+        assert r.status_code == 200
+        assert r.headers["content-type"].startswith("text/csv")
+        lines = [ln for ln in r.text.splitlines() if ln.strip()]
+        # 1 header + 9 group budgets
+        assert len(lines) == 10, f"expected 1 header + 9 rows, got {len(lines)}"
+
+    def test_events_csv(self, client):
+        r = client.get(f"{API}/export/events.csv", params={"limit": 50}, timeout=30)
+        assert r.status_code == 200
+        assert r.headers["content-type"].startswith("text/csv")
+        lines = [ln for ln in r.text.splitlines() if ln.strip()]
+        assert len(lines) >= 2
+        header = lines[0]
+        for col in ("timestamp", "source", "model", "total_tokens", "cost_usd"):
+            assert col in header

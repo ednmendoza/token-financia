@@ -3,6 +3,7 @@ export const NAV = {
   ingestion: "nav-ingestion",
   otel: "nav-otel",
   budgets: "nav-budgets",
+  anthropic: "nav-anthropic",
   reseed: "nav-reseed",
 };
 

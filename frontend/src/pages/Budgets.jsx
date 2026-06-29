@@ -7,6 +7,7 @@ import {
 } from "@/lib/api";
 import BudgetCard from "@/components/BudgetCard";
 import RequestModal from "@/components/RequestModal";
+import ExportMenu from "@/components/ExportMenu";
 import { fmtUSD, fmtDate } from "@/lib/format";
 import { Check, X, Wallet } from "lucide-react";
 import { toast } from "sonner";
@@ -92,17 +93,20 @@ export default function Budgets() {
 
   return (
     <div className="px-8 py-8 md:px-10 lg:px-12 max-w-[1600px]">
-      <div className="border-b border-slate-200 pb-6 mb-8">
-        <div className="text-[10px] uppercase tracking-[0.25em] font-bold text-slate-500 flex items-center gap-2">
-          <Wallet size={12} /> Budgets
+      <div className="border-b border-slate-200 pb-6 mb-8 flex items-end justify-between gap-4">
+        <div>
+          <div className="text-[10px] uppercase tracking-[0.25em] font-bold text-slate-500 flex items-center gap-2">
+            <Wallet size={12} /> Budgets
+          </div>
+          <h1 className="font-heading text-4xl md:text-5xl font-black tracking-tighter mt-2">
+            Budgets &amp; requests
+          </h1>
+          <p className="text-sm text-slate-600 mt-2 max-w-2xl">
+            Monthly USD ceilings per group, with month-to-date utilisation. Managers can submit
+            increase requests; admins approve or reject them inline.
+          </p>
         </div>
-        <h1 className="font-heading text-4xl md:text-5xl font-black tracking-tighter mt-2">
-          Budgets &amp; requests
-        </h1>
-        <p className="text-sm text-slate-600 mt-2 max-w-2xl">
-          Monthly USD ceilings per group, with month-to-date utilisation. Managers can submit
-          increase requests; admins approve or reject them inline.
-        </p>
+        <ExportMenu testid="budgets-export" />
       </div>
 
       {/* Top metrics */}

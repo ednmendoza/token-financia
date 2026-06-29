@@ -11,6 +11,7 @@ import UsageTimeSeries from "@/components/UsageTimeSeries";
 import ModelBreakdown from "@/components/ModelBreakdown";
 import DrilldownTable from "@/components/DrilldownTable";
 import RealtimeStrip from "@/components/RealtimeStrip";
+import ExportMenu from "@/components/ExportMenu";
 import { fmtNum, fmtUSD } from "@/lib/format";
 import { DASHBOARD, KPI } from "@/constants/testIds";
 import { Link } from "react-router-dom";
@@ -83,22 +84,25 @@ export default function Dashboard() {
             Daily Claude / Anthropic consumption rolled up across departments, groups, managers, and individual users.
           </p>
         </div>
-        <div className="flex gap-1 border border-slate-200" data-testid={DASHBOARD.rangeSelect}>
-          {RANGES.map((r) => (
-            <button
-              type="button"
-              key={r.key}
-              onClick={() => setRange(r.key)}
-              data-testid={`range-${r.key}`}
-              className={`px-4 py-2 text-xs uppercase tracking-[0.15em] font-bold transition-colors ${
-                range === r.key
-                  ? "bg-[#05050A] text-white"
-                  : "bg-white text-slate-600 hover:text-slate-950"
-              }`}
-            >
-              {r.label}
-            </button>
-          ))}
+        <div className="flex items-center gap-2">
+          <ExportMenu testid="dashboard-export" />
+          <div className="flex gap-1 border border-slate-200" data-testid={DASHBOARD.rangeSelect}>
+            {RANGES.map((r) => (
+              <button
+                type="button"
+                key={r.key}
+                onClick={() => setRange(r.key)}
+                data-testid={`range-${r.key}`}
+                className={`px-4 py-2 text-xs uppercase tracking-[0.15em] font-bold transition-colors ${
+                  range === r.key
+                    ? "bg-[#05050A] text-white"
+                    : "bg-white text-slate-600 hover:text-slate-950"
+                }`}
+              >
+                {r.label}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 

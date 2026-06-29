@@ -9,6 +9,8 @@ endpoint and an OTEL-style ingestion endpoint that understands Claude Code's
 from __future__ import annotations
 
 import asyncio
+import csv
+import io
 import logging
 import os
 import random
@@ -19,10 +21,18 @@ from typing import Any
 
 from dotenv import load_dotenv
 from fastapi import APIRouter, FastAPI, HTTPException, Query
+from fastapi.responses import StreamingResponse
 from motor.motor_asyncio import AsyncIOMotorClient
 from pydantic import BaseModel, Field
 from starlette.middleware.cors import CORSMiddleware
 
+from anthropic_admin import (
+    AnthropicAdminClient,
+    AnthropicAdminError,
+    collect_cost,
+    collect_usage,
+    mask_key,
+)
 from pricing import PRICING, compute_cost, model_family
 from seed_data import ensure_seed
 
@@ -84,6 +94,15 @@ class BudgetDecision(BaseModel):
 
 class BudgetUpdate(BaseModel):
     limit_usd: float
+
+
+class AdminKeyPayload(BaseModel):
+    admin_key: str
+
+
+class SyncRequest(BaseModel):
+    start_date: str  # YYYY-MM-DD
+    end_date: str    # YYYY-MM-DD
 
 
 # ---------------------------------------------------------------------------
@@ -906,6 +925,379 @@ async def simulator_toggle(enabled: bool = Query(...)):
 
 
 # ---------------------------------------------------------------------------
+# Anthropic Admin API integration (enterprise pull)
+# ---------------------------------------------------------------------------
+def _to_iso_day(s: str, end: bool = False) -> str:
+    """Accept YYYY-MM-DD or full ISO; return RFC3339 UTC midnight (or 23:59:59)."""
+    if "T" in s:
+        return s
+    base = datetime.strptime(s, "%Y-%m-%d").replace(tzinfo=timezone.utc)
+    if end:
+        base = base.replace(hour=23, minute=59, second=59)
+    return base.isoformat().replace("+00:00", "Z")
+
+
+async def _load_admin_key() -> str | None:
+    doc = await db.admin_keys.find_one({"_id": "anthropic"})
+    return doc.get("key") if doc else None
+
+
+@api.get("/anthropic/key/status")
+async def anthropic_key_status():
+    doc = await db.admin_keys.find_one({"_id": "anthropic"})
+    if not doc:
+        return {"configured": False}
+    return {
+        "configured": True,
+        "masked": mask_key(doc.get("key", "")),
+        "organization": doc.get("organization"),
+        "saved_at": doc.get("saved_at"),
+        "last_validated_at": doc.get("last_validated_at"),
+    }
+
+
+@api.post("/anthropic/key")
+async def anthropic_save_key(payload: AdminKeyPayload):
+    key = (payload.admin_key or "").strip()
+    if not key.startswith("sk-ant-admin"):
+        raise HTTPException(
+            status_code=400,
+            detail="Admin API keys must start with 'sk-ant-admin'. Use a key from Claude Console → Admin keys.",
+        )
+    async with AnthropicAdminClient(key) as client:
+        try:
+            org = await client.whoami()
+        except AnthropicAdminError as e:
+            raise HTTPException(status_code=e.status_code or 502, detail=f"Key validation failed: {e.detail}")
+    now = now_iso()
+    await db.admin_keys.update_one(
+        {"_id": "anthropic"},
+        {
+            "$set": {
+                "key": key,
+                "organization": org,
+                "saved_at": now,
+                "last_validated_at": now,
+            }
+        },
+        upsert=True,
+    )
+    return {"configured": True, "organization": org, "masked": mask_key(key)}
+
+
+@api.delete("/anthropic/key")
+async def anthropic_clear_key():
+    await db.admin_keys.delete_one({"_id": "anthropic"})
+    return {"configured": False}
+
+
+@api.post("/anthropic/key/test")
+async def anthropic_test_key():
+    key = await _load_admin_key()
+    if not key:
+        raise HTTPException(status_code=400, detail="No Admin key configured")
+    async with AnthropicAdminClient(key) as client:
+        try:
+            org = await client.whoami()
+        except AnthropicAdminError as e:
+            raise HTTPException(status_code=e.status_code or 502, detail=e.detail)
+    await db.admin_keys.update_one(
+        {"_id": "anthropic"}, {"$set": {"last_validated_at": now_iso(), "organization": org}}
+    )
+    return {"ok": True, "organization": org}
+
+
+async def _run_sync(start: str, end: str, source: str) -> dict:
+    """Perform a usage + cost pull, persist to anthropic_buckets / anthropic_costs."""
+    key = await _load_admin_key()
+    if not key:
+        raise HTTPException(status_code=400, detail="No Admin key configured")
+    s_iso = _to_iso_day(start)
+    e_iso = _to_iso_day(end, end=True)
+
+    started_at = now_iso()
+    log = {
+        "id": str(uuid.uuid4()),
+        "started_at": started_at,
+        "source": source,  # "manual" | "scheduled"
+        "start_date": start,
+        "end_date": end,
+        "status": "running",
+    }
+    await db.anthropic_syncs.insert_one(log)
+
+    try:
+        async with AnthropicAdminClient(key) as client:
+            usage_rows = await collect_usage(client, s_iso, e_iso)
+            cost_rows = await collect_cost(client, s_iso, e_iso)
+    except AnthropicAdminError as e:
+        await db.anthropic_syncs.update_one(
+            {"id": log["id"]},
+            {"$set": {"status": "failed", "error": e.detail, "ended_at": now_iso()}},
+        )
+        raise HTTPException(status_code=e.status_code or 502, detail=e.detail)
+
+    # Upsert buckets (idempotent on bucket_start + workspace + model)
+    for r in usage_rows:
+        await db.anthropic_buckets.update_one(
+            {
+                "bucket_start": r["bucket_start"],
+                "workspace_id": r.get("workspace_id"),
+                "model": r.get("model"),
+            },
+            {"$set": r},
+            upsert=True,
+        )
+    for r in cost_rows:
+        await db.anthropic_costs.update_one(
+            {
+                "bucket_start": r["bucket_start"],
+                "workspace_id": r.get("workspace_id"),
+                "description": r.get("description"),
+                "model": r.get("model"),
+            },
+            {"$set": r},
+            upsert=True,
+        )
+
+    total_cost = round(sum(float(r.get("amount_usd") or 0) for r in cost_rows), 2)
+    total_tokens = sum(
+        int(r.get("uncached_input_tokens") or 0)
+        + int(r.get("output_tokens") or 0)
+        + int(r.get("cache_read_input_tokens") or 0)
+        + int(r.get("cache_creation_input_tokens") or 0)
+        for r in usage_rows
+    )
+    summary = {
+        "status": "ok",
+        "ended_at": now_iso(),
+        "usage_rows": len(usage_rows),
+        "cost_rows": len(cost_rows),
+        "total_tokens": total_tokens,
+        "total_cost_usd": total_cost,
+    }
+    await db.anthropic_syncs.update_one({"id": log["id"]}, {"$set": summary})
+    return {**summary, "id": log["id"], "start_date": start, "end_date": end}
+
+
+@api.post("/anthropic/sync")
+async def anthropic_sync(payload: SyncRequest):
+    return await _run_sync(payload.start_date, payload.end_date, source="manual")
+
+
+@api.get("/anthropic/syncs")
+async def anthropic_sync_history(limit: int = 25):
+    docs = (
+        await db.anthropic_syncs.find({}, {"_id": 0})
+        .sort("started_at", -1)
+        .to_list(min(max(1, limit), 200))
+    )
+    return docs
+
+
+@api.get("/anthropic/summary")
+async def anthropic_summary(days: int = 30):
+    """Aggregated stats over the pulled Anthropic Admin data."""
+    since = (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%d")
+
+    usage_rows = await db.anthropic_buckets.aggregate(
+        [
+            {"$match": {"bucket_start": {"$gte": since}}},
+            {
+                "$group": {
+                    "_id": None,
+                    "tokens": {
+                        "$sum": {
+                            "$add": [
+                                {"$ifNull": ["$uncached_input_tokens", 0]},
+                                {"$ifNull": ["$output_tokens", 0]},
+                                {"$ifNull": ["$cache_read_input_tokens", 0]},
+                                {"$ifNull": ["$cache_creation_input_tokens", 0]},
+                            ]
+                        }
+                    },
+                    "workspaces": {"$addToSet": "$workspace_id"},
+                    "models": {"$addToSet": "$model"},
+                    "rows": {"$sum": 1},
+                }
+            },
+        ]
+    ).to_list(1)
+
+    cost_rows = await db.anthropic_costs.aggregate(
+        [
+            {"$match": {"bucket_start": {"$gte": since}}},
+            {"$group": {"_id": None, "cost": {"$sum": "$amount_usd"}, "rows": {"$sum": 1}}},
+        ]
+    ).to_list(1)
+
+    by_workspace = await db.anthropic_costs.aggregate(
+        [
+            {"$match": {"bucket_start": {"$gte": since}}},
+            {"$group": {"_id": "$workspace_id", "cost": {"$sum": "$amount_usd"}}},
+            {"$sort": {"cost": -1}},
+            {"$limit": 10},
+        ]
+    ).to_list(10)
+
+    by_model = await db.anthropic_buckets.aggregate(
+        [
+            {"$match": {"bucket_start": {"$gte": since}}},
+            {
+                "$group": {
+                    "_id": "$model",
+                    "tokens": {
+                        "$sum": {
+                            "$add": [
+                                {"$ifNull": ["$uncached_input_tokens", 0]},
+                                {"$ifNull": ["$output_tokens", 0]},
+                            ]
+                        }
+                    },
+                }
+            },
+            {"$sort": {"tokens": -1}},
+            {"$limit": 10},
+        ]
+    ).to_list(10)
+
+    last = await db.anthropic_syncs.find_one({"status": "ok"}, {"_id": 0}, sort=[("started_at", -1)])
+
+    base_u = usage_rows[0] if usage_rows else {"tokens": 0, "workspaces": [], "models": [], "rows": 0}
+    base_c = cost_rows[0] if cost_rows else {"cost": 0, "rows": 0}
+
+    return {
+        "window_days": days,
+        "total_tokens": int(base_u.get("tokens", 0) or 0),
+        "total_cost_usd": round(float(base_c.get("cost", 0) or 0), 2),
+        "workspaces": [w for w in base_u.get("workspaces", []) if w],
+        "models": [m for m in base_u.get("models", []) if m],
+        "usage_row_count": int(base_u.get("rows", 0) or 0),
+        "cost_row_count": int(base_c.get("rows", 0) or 0),
+        "by_workspace": [{"workspace_id": r["_id"], "cost_usd": round(float(r["cost"]), 2)} for r in by_workspace],
+        "by_model": [{"model": r["_id"], "tokens": int(r["tokens"])} for r in by_model],
+        "last_sync": last,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Daily scheduler (02:00 UTC)
+# ---------------------------------------------------------------------------
+_scheduler_state = {"task": None}
+
+
+async def _daily_scheduler():
+    while True:
+        try:
+            now = datetime.now(timezone.utc)
+            target = now.replace(hour=2, minute=0, second=0, microsecond=0)
+            if target <= now:
+                target += timedelta(days=1)
+            await asyncio.sleep((target - now).total_seconds())
+            key = await _load_admin_key()
+            if not key:
+                logger.info("Daily Anthropic sync skipped: no admin key configured")
+                continue
+            yday = (datetime.now(timezone.utc).date() - timedelta(days=1)).isoformat()
+            logger.info("Running scheduled Anthropic sync for %s", yday)
+            try:
+                await _run_sync(yday, yday, source="scheduled")
+            except Exception as e:  # noqa
+                logger.exception("Scheduled Anthropic sync failed: %s", e)
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:  # noqa
+            logger.exception("Scheduler loop error: %s", e)
+            await asyncio.sleep(60)
+
+
+# ---------------------------------------------------------------------------
+# CSV / JSON exports
+# ---------------------------------------------------------------------------
+def _csv_response(rows: list[dict], filename: str) -> StreamingResponse:
+    buf = io.StringIO()
+    if rows:
+        writer = csv.DictWriter(buf, fieldnames=list(rows[0].keys()))
+        writer.writeheader()
+        for r in rows:
+            writer.writerow({k: ("" if v is None else v) for k, v in r.items()})
+    return StreamingResponse(
+        iter([buf.getvalue()]),
+        media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@api.get("/export/utilization.csv")
+async def export_utilization_csv(
+    dimension: str = Query("user", pattern="^(department|group|manager|user)$"),
+    days: int = 30,
+):
+    rows = await dashboard_breakdown(dimension=dimension, days=days)
+    flat = [
+        {
+            "dimension": dimension,
+            "name": r["name"],
+            "email": r.get("email") or "",
+            "tokens": r["tokens"],
+            "input_tokens": r["input_tokens"],
+            "output_tokens": r["output_tokens"],
+            "cost_usd": r["cost_usd"],
+            "events": r["events"],
+            "user_count": r["user_count"],
+        }
+        for r in rows
+    ]
+    return _csv_response(flat, f"utilization-{dimension}-{days}d.csv")
+
+
+@api.get("/export/budgets.csv")
+async def export_budgets_csv():
+    budgets = await list_budgets()
+    flat = [
+        {
+            "group": b.get("scope_name"),
+            "department": b.get("department_name"),
+            "manager": b.get("manager_name"),
+            "manager_email": b.get("manager_email"),
+            "limit_usd": b["limit_usd"],
+            "spent_usd": b["spent_usd"],
+            "remaining_usd": b["remaining_usd"],
+            "pct_used": b["pct_used"],
+            "status": b["status"],
+            "period": b.get("period"),
+        }
+        for b in budgets
+    ]
+    return _csv_response(flat, "budgets-snapshot.csv")
+
+
+@api.get("/export/events.csv")
+async def export_events_csv(limit: int = 500, source: str | None = None):
+    docs = await recent_events(limit=limit, source=source)
+    flat = [
+        {
+            "timestamp": d["timestamp"],
+            "source": d["source"],
+            "user_name": d.get("user_name") or "",
+            "user_email": d.get("user_email") or "",
+            "department": d.get("department_name") or "",
+            "group": d.get("group_name") or "",
+            "model": d.get("model"),
+            "input_tokens": d.get("input_tokens", 0),
+            "output_tokens": d.get("output_tokens", 0),
+            "cache_read_tokens": d.get("cache_read_tokens", 0),
+            "cache_creation_tokens": d.get("cache_creation_tokens", 0),
+            "total_tokens": d.get("total_tokens", 0),
+            "cost_usd": d.get("cost_usd", 0),
+            "session_id": d.get("session_id"),
+        }
+        for d in docs
+    ]
+    return _csv_response(flat, "events.csv")
+
+
+# ---------------------------------------------------------------------------
 # Reseed (dev convenience)
 # ---------------------------------------------------------------------------
 @api.post("/admin/reseed")
@@ -940,12 +1332,17 @@ async def on_startup():
         _simulator_state["enabled"] = True
         _simulator_state["task"] = asyncio.create_task(_simulator_loop())
 
+    # daily Anthropic Admin pull at 02:00 UTC
+    _scheduler_state["task"] = asyncio.create_task(_daily_scheduler())
+
 
 @app.on_event("shutdown")
 async def on_shutdown():
     _simulator_state["enabled"] = False
     if _simulator_state.get("task"):
         _simulator_state["task"].cancel()
+    if _scheduler_state.get("task"):
+        _scheduler_state["task"].cancel()
     client.close()
 
 

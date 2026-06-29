@@ -54,3 +54,34 @@ export const decideBudgetRequest = (id, payload) =>
 // --- Org ---
 export const fetchManagers = () => http.get(`/org/managers`).then((r) => r.data);
 export const fetchGroups = () => http.get(`/org/groups`).then((r) => r.data);
+
+// --- Anthropic Admin integration ---
+export const fetchAnthropicKeyStatus = () =>
+  http.get(`/anthropic/key/status`).then((r) => r.data);
+export const saveAnthropicKey = (admin_key) =>
+  http.post(`/anthropic/key`, { admin_key }).then((r) => r.data);
+export const testAnthropicKey = () =>
+  http.post(`/anthropic/key/test`).then((r) => r.data);
+export const clearAnthropicKey = () =>
+  http.delete(`/anthropic/key`).then((r) => r.data);
+export const runAnthropicSync = (start_date, end_date) =>
+  http.post(`/anthropic/sync`, { start_date, end_date }).then((r) => r.data);
+export const fetchAnthropicSyncs = (limit = 25) =>
+  http.get(`/anthropic/syncs`, { params: { limit } }).then((r) => r.data);
+export const fetchAnthropicSummary = (days = 30) =>
+  http.get(`/anthropic/summary`, { params: { days } }).then((r) => r.data);
+
+// --- Exports ---
+export const downloadExport = async (path, defaultName) => {
+  const resp = await http.get(path, { responseType: "blob" });
+  const url = window.URL.createObjectURL(new Blob([resp.data]));
+  const a = document.createElement("a");
+  a.href = url;
+  const cd = resp.headers["content-disposition"] || "";
+  const m = /filename="?([^";]+)"?/.exec(cd);
+  a.download = m ? m[1] : defaultName;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  window.URL.revokeObjectURL(url);
+};

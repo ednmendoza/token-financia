@@ -1,0 +1,35 @@
+{
+  "summary": "Iteration 3 (Anthropic Admin Usage & Cost API integration + CSV exports) tested end-to-end. Backend: 48/48 pytest pass (13 new tests added on top of 35 regression). New coverage: GET /api/anthropic/key/status (unconfigured), POST /api/anthropic/key with bad prefix (400 + 'sk-ant-admin' in detail), POST /api/anthropic/key with bogus 'sk-ant-admin-...' value (non-200; verified key NOT persisted via /status), DELETE /api/anthropic/key idempotent, POST /api/anthropic/sync without key returns 400 'No Admin key configured', GET /api/anthropic/syncs returns array, GET /api/anthropic/summary?days=30 returns full shape (window_days, total_tokens, total_cost_usd, workspaces[], models[], by_workspace[], by_model[], last_sync). CSV exports: GET /api/export/utilization.csv for dimension=user|department|group|manager all return text/csv with header containing dimension,name,email,tokens and >=1 data row; GET /api/export/budgets.csv returns 1 header + 9 group rows = 10 lines exactly; GET /api/export/events.csv?limit=50 returns text/csv with header + data rows. Frontend: /anthropic-sync renders sidebar nav-anthropic, Connection card with 'Not configured' state, anthropic-key-input + anthropic-save-key, Daily auto-sync card with next-run timestamp ('Jun 30, 02:00 AM UTC'), Manual sync form with anthropic-start/end/sync-run. Save with 'sk-bad-key' shows the must-start-with 'sk-ant-admin' error and configured stays false. Save with 'sk-ant-admin-bogus-...' returns 401 from real Anthropic (visible in console), key NOT persisted. Sync-now button is correctly DISABLED when no key configured (acceptable per spec). Dashboard Export menu (dashboard-export) opens dropdown with export-utilization, export-util-dept, export-util-group, export-budgets, export-events — all trigger CSV downloads (utilization-user-30d.csv, events.csv, budgets-snapshot.csv verified via page.expect_download). Budgets Export menu (budgets-export) on /budgets renders the same options and budgets-snapshot.csv downloads. Regression: Live OTEL strip + Reseed demo control still functional; iteration 2 tests still 35/35 green.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "AnthropicSync — Manual sync date range", "issues": ["Uses native browser date input (<input type=date>) instead of shadcn/ui Calendar/DatePicker component. Cosmetic — does not block functionality."]}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/backend_test.py",
+    "/app/test_reports/pytest/pytest_results.xml"
+  ],
+  "action_items": [
+    "Optional: replace native date inputs on /anthropic-sync with shadcn DatePicker for visual consistency with the rest of the app."
+  ],
+  "critical_code_review_comments": [
+    "server.py anthropic_save_key uses HTTPException with status_code=e.status_code or 502, which can propagate odd upstream codes (e.g., 401) directly to the client. Consider always mapping upstream auth failures to 400/401 to keep API contract stable.",
+    "anthropic_admin.py AnthropicAdminClient stores admin_key on the instance — fine; but logs at WARNING level might inadvertently include the key if extended. Guard mask_key() everywhere any key string is logged.",
+    "_daily_scheduler computes the next 02:00 UTC target only once per loop iteration; if the system clock jumps backward (DST/NTP correction) the sleep may overshoot. Low risk; document as best-effort.",
+    "_run_sync upserts buckets/costs serially in a Python for-loop — for a multi-month pull this can be slow. Consider bulk_write with ordered=False for performance.",
+    "_csv_response writes the entire CSV into a StringIO then iters once — works, but for very large exports (events with limit=500+) consider async generator streaming.",
+    "anthropic_save_key error path raises with detail=str returned by Anthropic, which may leak provider-internal messages verbatim. Consider sanitising.",
+    "FastAPI on_event('startup'/'shutdown') is deprecated; migrate to lifespan context manager (carried over from iteration 2)."
+  ],
+  "updated_files": ["/app/backend/tests/backend_test.py"],
+  "success_rate": {"backend": "100% (48/48 pytest)", "frontend": "100% (Anthropic Sync page + Dashboard Export menu + Budgets Export menu + all 5 CSV download paths + regression to iteration 2)"},
+  "test_credentials": "None — open access. NO real sk-ant-admin key used (per spec); only negative validation paths tested.",
+  "seed_data_creation": "Used existing seeded org from iteration 2 (9 group budgets). No new seed required for iteration 3.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "backend_test.py at /app/backend/tests/backend_test.py now has 48 tests including TestAnthropicAdmin (7 cases) and TestCSVExports (6 cases). Note: test_save_key_bogus_admin_prefix and test_sync_without_key explicitly clear any saved admin key first via DELETE /api/anthropic/key — safe to run in any order. The bogus-key test makes one real HTTPS call to https://api.anthropic.com/v1/organizations/me and asserts non-200; this is intentional and required by the spec. Frontend: anthropic-sync uses browser-native date pickers (design feedback noted). Sync-now is disabled when no key is configured — toast path is not exercised because the button is disabled (spec allows either behaviour).",
+  "rca of the issue": "No bugs found in iteration 3. Anthropic Admin integration validates keys against real /v1/organizations/me, never persists invalid keys (verified by /status returning {configured:false} after every negative save), and the CSV export pipeline correctly streams text/csv with proper headers and row counts."
+}

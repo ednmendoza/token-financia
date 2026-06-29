@@ -1705,6 +1705,110 @@ async def adoption_summary(days: int = 30):
     }
 
 
+@api.get("/adoption/silent")
+async def adoption_silent(days: int = 7):
+    """Identify silent users (zero events in the last N days) grouped by their manager."""
+    since = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+    active_ids = set(await db.usage_events.distinct("user_id", {"timestamp": {"$gte": since}}))
+    users = await db.users.find({}, {"_id": 0}).to_list(5000)
+    silent_users = [u for u in users if u["id"] not in active_ids]
+
+    managers = {m["id"]: m for m in await db.managers.find({}, {"_id": 0}).to_list(500)}
+    departments = {d["id"]: d["name"] for d in await db.departments.find({}, {"_id": 0}).to_list(500)}
+    groups = {g["id"]: g["name"] for g in await db.groups.find({}, {"_id": 0}).to_list(500)}
+
+    by_manager: dict[str, dict] = {}
+    for u in silent_users:
+        mgr_id = u.get("manager_id")
+        mgr = managers.get(mgr_id) if mgr_id else None
+        key = mgr_id or "unassigned"
+        bucket = by_manager.setdefault(key, {
+            "manager_id": mgr_id,
+            "manager_name": mgr["name"] if mgr else "Unassigned",
+            "manager_email": mgr["email"] if mgr else None,
+            "department_name": departments.get(mgr["department_id"]) if mgr else None,
+            "silent_users": [],
+        })
+        bucket["silent_users"].append({
+            "name": u.get("name"),
+            "email": u.get("email"),
+            "group_name": groups.get(u.get("group_id")),
+            "title": u.get("title"),
+        })
+
+    out = sorted(by_manager.values(), key=lambda x: len(x["silent_users"]), reverse=True)
+    out = [m for m in out if m["silent_users"]]
+    return {
+        "window_days": days,
+        "total_silent": len(silent_users),
+        "total_users": len(users),
+        "silent_pct": round((len(silent_users) / len(users) * 100) if users else 0, 1),
+        "by_manager": out,
+    }
+
+
+@api.post("/notifications/silent-nag")
+async def notif_silent_nag(days: int = 7):
+    """Send a weekly silent-users digest to the configured email + Teams channels.
+
+    One roll-up message per channel listing every manager and their silent reports.
+    """
+    data = await adoption_silent(days=days)
+    if data["total_silent"] == 0:
+        return {"sent": False, "reason": "no silent users"}
+
+    title = f"Claude adoption nag · {data['total_silent']} silent users ({data['silent_pct']}%)"
+
+    html_rows = ""
+    for m in data["by_manager"]:
+        users_html = "".join(f"<li>{u['name']} &lt;{u['email']}&gt; — {u.get('group_name') or '—'}</li>" for u in m["silent_users"])
+        html_rows += (
+            f"<h4>{m['manager_name']} <span style='color:#64748b'>({m['manager_email'] or '—'})</span> · "
+            f"{len(m['silent_users'])} silent</h4><ul>{users_html}</ul>"
+        )
+    html = f"<h2>{title}</h2><p>{data['total_silent']} of {data['total_users']} users ({data['silent_pct']}%) sent zero tokens in the last {days} days.</p>{html_rows}"
+
+    docs = {d["_id"]: d for d in await db.notifications.find({}).to_list(20)}
+    em = docs.get("email") or {}
+    tm = docs.get("teams") or {}
+    result = {"email": "skipped", "teams": "skipped", "total_silent": data["total_silent"], "managers": len(data["by_manager"])}
+
+    if em.get("api_key") and em.get("from_email") and em.get("to_emails"):
+        try:
+            async with _httpx.AsyncClient(timeout=15.0) as client:
+                r = await client.post(
+                    "https://api.resend.com/emails",
+                    headers={"Authorization": f"Bearer {em['api_key']}", "Content-Type": "application/json"},
+                    json={"from": em["from_email"], "to": em["to_emails"], "subject": title, "html": html},
+                )
+            result["email"] = "sent" if r.status_code < 300 else f"failed:{r.status_code}"
+        except Exception as e:
+            result["email"] = f"error:{str(e)[:80]}"
+
+    if tm.get("webhook_url"):
+        try:
+            card = {
+                "@type": "MessageCard",
+                "@context": "http://schema.org/extensions",
+                "summary": title,
+                "themeColor": "FF3B30",
+                "title": title,
+                "text": f"{data['total_silent']} of {data['total_users']} users ({data['silent_pct']}%) sent zero tokens in {days}d.",
+                "sections": [{
+                    "title": m["manager_name"],
+                    "facts": [{"name": u["name"], "value": f"{u['email']} · {u.get('group_name') or '—'}"} for u in m["silent_users"][:10]],
+                } for m in data["by_manager"][:10]],
+            }
+            async with _httpx.AsyncClient(timeout=15.0) as client:
+                r = await client.post(tm["webhook_url"], json=card)
+            result["teams"] = "sent" if r.status_code < 300 else f"failed:{r.status_code}"
+        except Exception as e:
+            result["teams"] = f"error:{str(e)[:80]}"
+
+    await db.notifications.update_one({"_id": "silent_nag"}, {"$set": {"last_sent_at": now_iso(), "result": result}}, upsert=True)
+    return result
+
+
 # ---------------------------------------------------------------------------
 # Notifications (email via Resend, Microsoft Teams via incoming webhook)
 # ---------------------------------------------------------------------------
@@ -1968,8 +2072,8 @@ async def notif_send_digest_now(channel: str = Query("email", pattern="^(email|t
 
 
 async def _digest_loop():
-    """Wake every minute; fire digest for any channel whose digest_hour_utc matches the current UTC hour
-    and which has not been sent yet today."""
+    """Wake every minute; fire daily digests for channels in 'daily' mode,
+    and the weekly silent-users nag every Monday at 09:00 UTC."""
     while True:
         try:
             now = datetime.now(timezone.utc)
@@ -1986,9 +2090,20 @@ async def _digest_loop():
                     continue
                 result = await _send_digest(channel)
                 logger.info("Daily digest %s: %s", channel, result)
+
+            # Weekly silent-users nag (Monday 09:00 UTC, once a day max)
+            if now.weekday() == 0 and cur_hour == 9:
+                snag = await db.notifications.find_one({"_id": "silent_nag"})
+                last_sent = (snag or {}).get("last_sent_at") or ""
+                if not last_sent.startswith(today_iso):
+                    try:
+                        r = await notif_silent_nag(days=7)
+                        logger.info("Weekly silent-users nag: %s", r)
+                    except Exception as e:
+                        logger.exception("Silent-nag failed: %s", e)
         except asyncio.CancelledError:
             raise
-        except Exception as e:  # noqa
+        except Exception as e:
             logger.exception("Digest loop error: %s", e)
         await asyncio.sleep(60)
 

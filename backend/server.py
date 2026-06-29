@@ -751,38 +751,6 @@ async def derive_budgets():
     }
 
 
-@api.get("/budgets/by-scope")
-async def list_budgets_by_scope(scope_type: str = Query("group", pattern="^(department|group|manager|user)$"), threshold: int = 0):
-    """Return budgets for a given hierarchy level with MTD spend; optional threshold filter (pct_used >= N)."""
-    raw = await db.budgets.find({"scope_type": scope_type}, {"_id": 0}).to_list(5000)
-    field_map = {"department": "department_id", "group": "group_id", "manager": "manager_id", "user": "user_id"}
-    spend = await _spend_by_scope(field_map[scope_type])
-
-    name_lookup_coll = {"department": db.departments, "group": db.groups, "manager": db.managers, "user": db.users}[scope_type]
-    name_docs = {d["id"]: d for d in await name_lookup_coll.find({}, {"_id": 0}).to_list(5000)}
-    depts = {d["id"]: d["name"] for d in await db.departments.find({}, {"_id": 0}).to_list(500)}
-
-    out = []
-    for b in raw:
-        spent = round(spend.get(b["scope_id"], 0.0), 2)
-        limit = float(b["limit_usd"] or 0)
-        pct = (spent / limit * 100) if limit > 0 else 0
-        status = "over" if pct >= 100 else "warning" if pct >= 80 else "healthy"
-        meta = name_docs.get(b["scope_id"]) or {}
-        out.append({
-            **b,
-            "scope_name": meta.get("name") or b.get("scope_name") or "Unassigned",
-            "email": meta.get("email"),
-            "department_name": depts.get(b.get("department_id")),
-            "spent_usd": spent,
-            "remaining_usd": round(max(0.0, limit - spent), 2),
-            "pct_used": round(pct, 2),
-            "status": status,
-        })
-    if threshold > 0:
-        out = [r for r in out if r["pct_used"] >= threshold]
-    out.sort(key=lambda r: r["pct_used"], reverse=True)
-    return out
 
 
 # ---------------------------------------------------------------------------
@@ -1490,6 +1458,253 @@ async def otel_raw_get(raw_id: str):
     return doc
 
 
+@api.get("/budgets/by-scope")
+async def list_budgets_by_scope(scope_type: str = Query("group", pattern="^(org|department|group|manager|user)$"), threshold: int = 0):
+    """Return budgets for a given hierarchy level with MTD spend; optional threshold filter (pct_used >= N).
+
+    Spend is split by source: realtime OTEL events vs the Anthropic Admin daily pull (which is 1 day late).
+    """
+    raw = await db.budgets.find({"scope_type": scope_type}, {"_id": 0}).to_list(5000)
+    if scope_type == "org":
+        # org has no parent scope id mapping; aggregate full month spend
+        start_iso, end_iso = _month_window()
+        agg = await db.usage_events.aggregate([
+            {"$match": {"timestamp": {"$gte": start_iso, "$lte": end_iso}}},
+            {"$group": {
+                "_id": None,
+                "spent": {"$sum": "$cost_usd"},
+                "spent_otel": {"$sum": {"$cond": [{"$eq": ["$source", "OTEL"]}, "$cost_usd", 0]}},
+                "spent_api": {"$sum": {"$cond": [{"$eq": ["$source", "API"]}, "$cost_usd", 0]}},
+            }},
+        ]).to_list(1)
+        a = agg[0] if agg else {"spent": 0, "spent_otel": 0, "spent_api": 0}
+        out = []
+        for b in raw:
+            limit = float(b["limit_usd"] or 0)
+            spent = round(float(a.get("spent", 0)), 2)
+            pct = (spent / limit * 100) if limit > 0 else 0
+            status = "over" if pct >= 100 else "warning" if pct >= 80 else "healthy"
+            out.append({**b, "spent_usd": spent, "spent_otel_usd": round(float(a.get("spent_otel", 0)), 2), "spent_api_usd": round(float(a.get("spent_api", 0)), 2), "remaining_usd": round(max(0.0, limit - spent), 2), "pct_used": round(pct, 2), "status": status, "scope_name": b.get("scope_name") or "Organisation"})
+        return out
+
+    field_map = {"department": "department_id", "group": "group_id", "manager": "manager_id", "user": "user_id"}
+    start_iso, end_iso = _month_window()
+    rows = await db.usage_events.aggregate([
+        {"$match": {"timestamp": {"$gte": start_iso, "$lte": end_iso}}},
+        {"$group": {
+            "_id": f"${field_map[scope_type]}",
+            "spent": {"$sum": "$cost_usd"},
+            "spent_otel": {"$sum": {"$cond": [{"$eq": ["$source", "OTEL"]}, "$cost_usd", 0]}},
+            "spent_api": {"$sum": {"$cond": [{"$eq": ["$source", "API"]}, "$cost_usd", 0]}},
+        }},
+    ]).to_list(5000)
+    spend = {r["_id"]: r for r in rows}
+
+    name_lookup_coll = {"department": db.departments, "group": db.groups, "manager": db.managers, "user": db.users}[scope_type]
+    name_docs = {d["id"]: d for d in await name_lookup_coll.find({}, {"_id": 0}).to_list(5000)}
+    depts = {d["id"]: d["name"] for d in await db.departments.find({}, {"_id": 0}).to_list(500)}
+
+    out = []
+    for b in raw:
+        s = spend.get(b["scope_id"], {})
+        spent = round(float(s.get("spent", 0)), 2)
+        limit = float(b["limit_usd"] or 0)
+        pct = (spent / limit * 100) if limit > 0 else 0
+        status = "over" if pct >= 100 else "warning" if pct >= 80 else "healthy"
+        meta = name_docs.get(b["scope_id"]) or {}
+        out.append({
+            **b,
+            "scope_name": meta.get("name") or b.get("scope_name") or "Unassigned",
+            "email": meta.get("email"),
+            "department_name": depts.get(b.get("department_id")),
+            "spent_usd": spent,
+            "spent_otel_usd": round(float(s.get("spent_otel", 0)), 2),
+            "spent_api_usd": round(float(s.get("spent_api", 0)), 2),
+            "remaining_usd": round(max(0.0, limit - spent), 2),
+            "pct_used": round(pct, 2),
+            "status": status,
+        })
+    if threshold > 0:
+        out = [r for r in out if r["pct_used"] >= threshold]
+    out.sort(key=lambda r: r["pct_used"], reverse=True)
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Org-level budget + top-down cascade
+# ---------------------------------------------------------------------------
+class OrgBudgetPayload(BaseModel):
+    limit_usd: float
+
+
+@api.post("/budgets/org")
+async def set_org_budget(payload: OrgBudgetPayload):
+    """Set the single organisation-wide monthly budget."""
+    now = now_iso()
+    await db.budgets.update_one(
+        {"scope_type": "org", "scope_id": "org"},
+        {
+            "$set": {
+                "limit_usd": float(payload.limit_usd),
+                "scope_name": "Organisation",
+                "period": "monthly",
+                "source": "admin",
+                "updated_at": now,
+            },
+            "$setOnInsert": {"id": str(uuid.uuid4()), "scope_type": "org", "currency": "USD", "created_at": now},
+        },
+        upsert=True,
+    )
+    return {"ok": True, "limit_usd": float(payload.limit_usd)}
+
+
+@api.post("/budgets/cascade")
+async def cascade_budgets():
+    """Top-down allocate the org budget down to department / group / manager / user.
+
+    Allocation method: proportional to user-count at each level (the simple, intuitive split
+    that mirrors the example "$20K / 40 engineers = $500 each").
+    """
+    org = await db.budgets.find_one({"scope_type": "org", "scope_id": "org"})
+    if not org:
+        raise HTTPException(status_code=400, detail="Set an org budget first via POST /api/budgets/org")
+    org_limit = float(org["limit_usd"])
+    now = now_iso()
+
+    all_users = await db.users.find({}, {"_id": 0}).to_list(5000)
+    total_users = len(all_users) or 1
+    per_user = round(org_limit / total_users, 2)
+
+    departments = await db.departments.find({}, {"_id": 0}).to_list(500)
+    groups = await db.groups.find({}, {"_id": 0}).to_list(500)
+    managers = await db.managers.find({}, {"_id": 0}).to_list(500)
+
+    users_per_dept: dict[str, int] = {}
+    users_per_group: dict[str, int] = {}
+    users_per_mgr: dict[str, int] = {}
+    for u in all_users:
+        if u.get("department_id"):
+            users_per_dept[u["department_id"]] = users_per_dept.get(u["department_id"], 0) + 1
+        if u.get("group_id"):
+            users_per_group[u["group_id"]] = users_per_group.get(u["group_id"], 0) + 1
+        if u.get("manager_id"):
+            users_per_mgr[u["manager_id"]] = users_per_mgr.get(u["manager_id"], 0) + 1
+
+    dept_n, grp_n, mgr_n, user_n = 0, 0, 0, 0
+
+    for d in departments:
+        share = round(users_per_dept.get(d["id"], 0) * per_user, 2)
+        await db.budgets.update_one(
+            {"scope_type": "department", "scope_id": d["id"]},
+            {"$set": {"limit_usd": share, "scope_name": d["name"], "department_id": d["id"], "period": "monthly", "source": "cascaded", "updated_at": now},
+             "$setOnInsert": {"id": str(uuid.uuid4()), "scope_type": "department", "currency": "USD", "created_at": now}},
+            upsert=True,
+        )
+        dept_n += 1
+
+    for g in groups:
+        share = round(users_per_group.get(g["id"], 0) * per_user, 2)
+        await db.budgets.update_one(
+            {"scope_type": "group", "scope_id": g["id"]},
+            {"$set": {"limit_usd": share, "scope_name": g["name"], "department_id": g.get("department_id"), "period": "monthly", "source": "cascaded", "updated_at": now},
+             "$setOnInsert": {"id": str(uuid.uuid4()), "scope_type": "group", "currency": "USD", "created_at": now}},
+            upsert=True,
+        )
+        grp_n += 1
+
+    for m in managers:
+        share = round(users_per_mgr.get(m["id"], 0) * per_user, 2)
+        await db.budgets.update_one(
+            {"scope_type": "manager", "scope_id": m["id"]},
+            {"$set": {"limit_usd": share, "scope_name": m["name"], "department_id": m.get("department_id"), "period": "monthly", "source": "cascaded", "updated_at": now},
+             "$setOnInsert": {"id": str(uuid.uuid4()), "scope_type": "manager", "currency": "USD", "created_at": now}},
+            upsert=True,
+        )
+        mgr_n += 1
+
+    for u in all_users:
+        await db.budgets.update_one(
+            {"scope_type": "user", "scope_id": u["id"]},
+            {"$set": {"limit_usd": per_user, "scope_name": u["name"], "department_id": u.get("department_id"), "period": "monthly", "source": "cascaded", "updated_at": now},
+             "$setOnInsert": {"id": str(uuid.uuid4()), "scope_type": "user", "currency": "USD", "created_at": now}},
+            upsert=True,
+        )
+        user_n += 1
+
+    return {"org_limit_usd": org_limit, "per_user_share": per_user, "departments": dept_n, "groups": grp_n, "managers": mgr_n, "users": user_n}
+
+
+# ---------------------------------------------------------------------------
+# Adoption inventory: OTEL (real-time) vs Anthropic Admin (1-day late)
+# ---------------------------------------------------------------------------
+@api.get("/adoption/summary")
+async def adoption_summary(days: int = 30):
+    """Tell admins who has actually adopted Claude, and via which channel.
+
+    - OTEL: users with at least one source=OTEL event in the last N days (real-time).
+    - API:  users with at least one source=API event in the last N days.
+    - Anthropic: workspace_ids seen in the Anthropic Admin pull (1 day late, no per-user mapping).
+    """
+    since = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+    pipeline = [
+        {"$match": {"timestamp": {"$gte": since}}},
+        {"$group": {
+            "_id": "$user_id",
+            "otel_events": {"$sum": {"$cond": [{"$eq": ["$source", "OTEL"]}, 1, 0]}},
+            "api_events": {"$sum": {"$cond": [{"$eq": ["$source", "API"]}, 1, 0]}},
+            "last_seen": {"$max": "$timestamp"},
+        }},
+    ]
+    rows = await db.usage_events.aggregate(pipeline).to_list(5000)
+    by_user = {r["_id"]: r for r in rows}
+
+    total_users = await db.users.count_documents({})
+    otel_only = sum(1 for r in rows if r["otel_events"] > 0 and r["api_events"] == 0)
+    api_only = sum(1 for r in rows if r["api_events"] > 0 and r["otel_events"] == 0)
+    both = sum(1 for r in rows if r["otel_events"] > 0 and r["api_events"] > 0)
+    any_active = otel_only + api_only + both
+    silent = max(0, total_users - any_active)
+
+    anth_workspaces = await db.anthropic_buckets.distinct("workspace_id")
+    anth_workspaces = [w for w in anth_workspaces if w]
+
+    # Sample list: top 10 users by activity
+    users = await db.users.find({"id": {"$in": list(by_user.keys())[:50]}}, {"_id": 0}).to_list(60)
+    user_lookup = {u["id"]: u for u in users}
+    sample = []
+    for r in sorted(rows, key=lambda x: x.get("last_seen", ""), reverse=True)[:10]:
+        u = user_lookup.get(r["_id"])
+        if not u:
+            continue
+        channels = []
+        if r["otel_events"] > 0:
+            channels.append("OTEL")
+        if r["api_events"] > 0:
+            channels.append("API")
+        sample.append({
+            "name": u.get("name"),
+            "email": u.get("email"),
+            "channels": channels,
+            "otel_events": r["otel_events"],
+            "api_events": r["api_events"],
+            "last_seen": r.get("last_seen"),
+        })
+
+    return {
+        "window_days": days,
+        "total_users": total_users,
+        "any_active": any_active,
+        "adoption_pct": round((any_active / total_users * 100) if total_users else 0, 1),
+        "otel_only": otel_only,
+        "api_only": api_only,
+        "both_channels": both,
+        "silent": silent,
+        "anthropic_workspaces_seen": len(anth_workspaces),
+        "anthropic_sync_lag_note": "Anthropic Admin pull lags by ~24h. OTEL is real-time. Use OTEL to verify same-day activity.",
+        "recent_active": sample,
+    }
+
+
 # ---------------------------------------------------------------------------
 # Notifications (email via Resend, Microsoft Teams via incoming webhook)
 # ---------------------------------------------------------------------------
@@ -1498,10 +1713,14 @@ class NotifEmailConfig(BaseModel):
     api_key: str | None = None
     from_email: str | None = None
     to_emails: list[str] = []
+    mode: str = "instant"           # "instant" | "daily" | "off"
+    digest_hour_utc: int = 9
 
 
 class NotifTeamsConfig(BaseModel):
     webhook_url: str | None = None
+    mode: str = "instant"
+    digest_hour_utc: int = 9
 
 
 @api.get("/notifications/config")
@@ -1516,10 +1735,16 @@ async def notif_get():
             "from_email": em.get("from_email"),
             "to_emails": em.get("to_emails", []),
             "masked_key": (em.get("api_key", "")[:6] + "…") if em.get("api_key") else None,
+            "mode": em.get("mode", "instant"),
+            "digest_hour_utc": em.get("digest_hour_utc", 9),
+            "last_digest_at": em.get("last_digest_at"),
         },
         "teams": {
             "configured": bool(tm.get("webhook_url")),
             "masked_url": (tm.get("webhook_url", "")[:34] + "…") if tm.get("webhook_url") else None,
+            "mode": tm.get("mode", "instant"),
+            "digest_hour_utc": tm.get("digest_hour_utc", 9),
+            "last_digest_at": tm.get("last_digest_at"),
         },
     }
 
@@ -1528,22 +1753,41 @@ async def notif_get():
 async def notif_set_email(cfg: NotifEmailConfig):
     if cfg.provider not in ("resend", "smtp", "disabled"):
         raise HTTPException(status_code=400, detail="provider must be resend|smtp|disabled")
+    if cfg.mode not in ("instant", "daily", "off"):
+        raise HTTPException(status_code=400, detail="mode must be instant|daily|off")
+    if not (0 <= int(cfg.digest_hour_utc) <= 23):
+        raise HTTPException(status_code=400, detail="digest_hour_utc must be 0..23")
     await db.notifications.update_one(
         {"_id": "email"},
-        {"$set": {"provider": cfg.provider, "api_key": cfg.api_key, "from_email": cfg.from_email, "to_emails": cfg.to_emails, "updated_at": now_iso()}},
+        {"$set": {
+            "provider": cfg.provider,
+            "api_key": cfg.api_key,
+            "from_email": cfg.from_email,
+            "to_emails": cfg.to_emails,
+            "mode": cfg.mode,
+            "digest_hour_utc": int(cfg.digest_hour_utc),
+            "updated_at": now_iso(),
+        }},
         upsert=True,
     )
-    return {"configured": True}
+    return {"configured": True, "mode": cfg.mode, "digest_hour_utc": cfg.digest_hour_utc}
 
 
 @api.post("/notifications/teams")
 async def notif_set_teams(cfg: NotifTeamsConfig):
+    if cfg.mode not in ("instant", "daily", "off"):
+        raise HTTPException(status_code=400, detail="mode must be instant|daily|off")
     await db.notifications.update_one(
         {"_id": "teams"},
-        {"$set": {"webhook_url": cfg.webhook_url, "updated_at": now_iso()}},
+        {"$set": {
+            "webhook_url": cfg.webhook_url,
+            "mode": cfg.mode,
+            "digest_hour_utc": int(cfg.digest_hour_utc),
+            "updated_at": now_iso(),
+        }},
         upsert=True,
     )
-    return {"configured": bool(cfg.webhook_url)}
+    return {"configured": bool(cfg.webhook_url), "mode": cfg.mode}
 
 
 @api.post("/notifications/test")
@@ -1557,14 +1801,14 @@ async def notif_test():
 
 
 async def _send_notifications(title: str, text: str, request: dict | None) -> dict:
-    """Best-effort fan-out to email + Teams. Never raises."""
+    """Best-effort fan-out to email + Teams for INSTANT-mode channels."""
     result = {"email": "skipped", "teams": "skipped"}
     docs = {d["_id"]: d for d in await db.notifications.find({}).to_list(20)}
     em = docs.get("email") or {}
     tm = docs.get("teams") or {}
 
-    # Resend email
-    if em.get("provider") == "resend" and em.get("api_key") and em.get("from_email") and em.get("to_emails"):
+    # Resend email (only if mode=instant)
+    if em.get("mode", "instant") == "instant" and em.get("provider") == "resend" and em.get("api_key") and em.get("from_email") and em.get("to_emails"):
         try:
             html = f"<h2>{title}</h2><p>{text}</p>"
             if request:
@@ -1590,8 +1834,8 @@ async def _send_notifications(title: str, text: str, request: dict | None) -> di
         except Exception as e:
             result["email"] = f"error:{str(e)[:80]}"
 
-    # Microsoft Teams incoming webhook
-    if tm.get("webhook_url"):
+    # Microsoft Teams incoming webhook (only if mode=instant)
+    if tm.get("mode", "instant") == "instant" and tm.get("webhook_url"):
         try:
             card = {
                 "@type": "MessageCard",
@@ -1618,6 +1862,135 @@ async def _send_notifications(title: str, text: str, request: dict | None) -> di
             result["teams"] = f"error:{str(e)[:80]}"
 
     return result
+
+
+# ---------------------------------------------------------------------------
+# Daily digest (sends a single summary email / Teams card per day)
+# ---------------------------------------------------------------------------
+_digest_state = {"task": None}
+
+
+async def _build_digest_24h() -> dict:
+    """Aggregate budget-request activity from the last 24h for the digest."""
+    since = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat()
+    created = await db.budget_requests.find({"created_at": {"$gte": since}}, {"_id": 0}).sort("created_at", -1).to_list(200)
+    decided = await db.budget_requests.find({"decided_at": {"$gte": since}}, {"_id": 0}).sort("decided_at", -1).to_list(200)
+    pending = await db.budget_requests.count_documents({"status": "pending"})
+    return {
+        "window": "last 24h",
+        "created": created,
+        "decided": decided,
+        "pending_total": pending,
+    }
+
+
+def _digest_text(d: dict) -> tuple[str, str, str]:
+    """Return (title, plaintext, html) for the digest payload."""
+    n_new = len(d["created"])
+    n_decided = len(d["decided"])
+    title = f"Token Monitor digest · {n_new} new · {n_decided} decided · {d['pending_total']} pending"
+    plain = (
+        f"Last 24h: {n_new} new request(s), {n_decided} decision(s).\n"
+        f"Currently pending: {d['pending_total']}.\n"
+    )
+    rows_new = "".join(
+        f"<tr><td>{r.get('group_name')}</td><td>{r.get('manager_name')}</td>"
+        f"<td>${r.get('current_limit'):.0f} → ${r.get('requested_limit'):.0f}</td>"
+        f"<td>{r.get('reason')}</td></tr>"
+        for r in d["created"]
+    )
+    rows_dec = "".join(
+        f"<tr><td>{r.get('group_name')}</td><td>{r.get('status','').upper()}</td>"
+        f"<td>${r.get('requested_limit'):.0f}</td><td>{r.get('decided_by') or '—'}</td></tr>"
+        for r in d["decided"]
+    )
+    html = f"""
+    <h2>{title}</h2>
+    <p>{plain.replace(chr(10), '<br/>')}</p>
+    <h3>New requests ({n_new})</h3>
+    {('<table border="1" cellpadding="6"><tr><th>Group</th><th>Manager</th><th>Change</th><th>Reason</th></tr>' + rows_new + '</table>') if rows_new else '<p><em>None</em></p>'}
+    <h3>Decisions ({n_decided})</h3>
+    {('<table border="1" cellpadding="6"><tr><th>Group</th><th>Status</th><th>Limit</th><th>By</th></tr>' + rows_dec + '</table>') if rows_dec else '<p><em>None</em></p>'}
+    """
+    return title, plain, html
+
+
+async def _send_digest(channel: str) -> dict:
+    """Send the digest right now to ONE channel ('email' or 'teams'), regardless of schedule."""
+    doc = await db.notifications.find_one({"_id": channel})
+    if not doc:
+        return {"sent": False, "reason": "not configured"}
+    d = await _build_digest_24h()
+    title, plain, html = _digest_text(d)
+    sent_status = "skipped"
+    try:
+        if channel == "email" and doc.get("api_key") and doc.get("from_email") and doc.get("to_emails"):
+            async with _httpx.AsyncClient(timeout=15.0) as client:
+                r = await client.post(
+                    "https://api.resend.com/emails",
+                    headers={"Authorization": f"Bearer {doc['api_key']}", "Content-Type": "application/json"},
+                    json={"from": doc["from_email"], "to": doc["to_emails"], "subject": title, "html": html},
+                )
+            sent_status = "sent" if r.status_code < 300 else f"failed:{r.status_code}"
+        elif channel == "teams" and doc.get("webhook_url"):
+            card = {
+                "@type": "MessageCard",
+                "@context": "http://schema.org/extensions",
+                "summary": title,
+                "themeColor": "0D3D2E",
+                "title": title,
+                "text": plain.replace("\n", "  \n"),
+            }
+            if d["created"]:
+                card["sections"] = [{
+                    "title": "New requests",
+                    "facts": [
+                        {"name": r.get("group_name", ""),
+                         "value": f"{r.get('manager_name','')} · ${r.get('current_limit'):.0f} → ${r.get('requested_limit'):.0f} · {r.get('reason','')}"}
+                        for r in d["created"][:10]
+                    ],
+                }]
+            async with _httpx.AsyncClient(timeout=15.0) as client:
+                r = await client.post(doc["webhook_url"], json=card)
+            sent_status = "sent" if r.status_code < 300 else f"failed:{r.status_code}"
+    except Exception as e:
+        sent_status = f"error:{str(e)[:80]}"
+
+    if sent_status == "sent":
+        await db.notifications.update_one({"_id": channel}, {"$set": {"last_digest_at": now_iso()}})
+
+    return {"channel": channel, "status": sent_status, "summary": {"new": len(d["created"]), "decided": len(d["decided"]), "pending": d["pending_total"]}}
+
+
+@api.post("/notifications/digest")
+async def notif_send_digest_now(channel: str = Query("email", pattern="^(email|teams)$")):
+    return await _send_digest(channel)
+
+
+async def _digest_loop():
+    """Wake every minute; fire digest for any channel whose digest_hour_utc matches the current UTC hour
+    and which has not been sent yet today."""
+    while True:
+        try:
+            now = datetime.now(timezone.utc)
+            today_iso = now.date().isoformat()
+            cur_hour = now.hour
+            for channel in ("email", "teams"):
+                doc = await db.notifications.find_one({"_id": channel})
+                if not doc or doc.get("mode") != "daily":
+                    continue
+                if int(doc.get("digest_hour_utc", 9)) != cur_hour:
+                    continue
+                last = doc.get("last_digest_at")
+                if last and last.startswith(today_iso):
+                    continue
+                result = await _send_digest(channel)
+                logger.info("Daily digest %s: %s", channel, result)
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:  # noqa
+            logger.exception("Digest loop error: %s", e)
+        await asyncio.sleep(60)
 
 
 # ---------------------------------------------------------------------------
@@ -1658,6 +2031,9 @@ async def on_startup():
     # daily Anthropic Admin pull at 02:00 UTC
     _scheduler_state["task"] = asyncio.create_task(_daily_scheduler())
 
+    # hourly digest scheduler (sends at each channel's configured hour)
+    _digest_state["task"] = asyncio.create_task(_digest_loop())
+
 
 @app.on_event("shutdown")
 async def on_shutdown():
@@ -1666,6 +2042,8 @@ async def on_shutdown():
         _simulator_state["task"].cancel()
     if _scheduler_state.get("task"):
         _scheduler_state["task"].cancel()
+    if _digest_state.get("task"):
+        _digest_state["task"].cancel()
     client.close()
 
 

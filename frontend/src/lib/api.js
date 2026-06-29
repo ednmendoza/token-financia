@@ -43,8 +43,14 @@ export const fetchBudgets = () => http.get(`/budgets`).then((r) => r.data);
 export const fetchBudgetsByScope = (scope_type = "group", threshold = 0) =>
   http.get(`/budgets/by-scope`, { params: { scope_type, threshold } }).then((r) => r.data);
 export const deriveBudgets = () => http.post(`/budgets/derive`).then((r) => r.data);
+export const cascadeBudgets = () => http.post(`/budgets/cascade`).then((r) => r.data);
+export const setOrgBudget = (limit_usd) => http.post(`/budgets/org`, { limit_usd }).then((r) => r.data);
 export const updateBudget = (id, limit_usd) =>
   http.patch(`/budgets/${id}`, { limit_usd }).then((r) => r.data);
+
+// --- Adoption ---
+export const fetchAdoption = (days = 30) =>
+  http.get(`/adoption/summary`, { params: { days } }).then((r) => r.data);
 
 // --- Budget requests ---
 export const fetchBudgetRequests = (status) =>
@@ -63,6 +69,7 @@ export const fetchNotifConfig = () => http.get(`/notifications/config`).then((r)
 export const saveNotifEmail = (payload) => http.post(`/notifications/email`, payload).then((r) => r.data);
 export const saveNotifTeams = (payload) => http.post(`/notifications/teams`, payload).then((r) => r.data);
 export const sendNotifTest = () => http.post(`/notifications/test`).then((r) => r.data);
+export const sendNotifDigest = (channel) => http.post(`/notifications/digest`, null, { params: { channel } }).then((r) => r.data);
 
 // --- OTEL raw audit ---
 export const fetchOtelRaw = (limit = 25) => http.get(`/otel-raw`, { params: { limit } }).then((r) => r.data);

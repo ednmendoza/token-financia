@@ -28,7 +28,14 @@
 - **Frontend**: React 19 + React Router 7 + Recharts + Tailwind + Shadcn/UI on port 3000. Swiss & High-Contrast theme (Chivo + IBM Plex Sans + JetBrains Mono).
 - **Seed**: 4 departments × 2-3 groups × ~5 users with 30 days of randomised usage events on first startup.
 
-## Implemented (2026-02 v7 — hierarchical Anthropic-sourced budgets + notifications + raw OTEL audit)
+## Implemented (2026-02 v9 — org cap + cascade + adoption + realtime/API split)
+- **Org-wide monthly cap (top-down)**: new scope_type `org`. `POST /api/budgets/org` sets the admin-authorised total; `POST /api/budgets/cascade` redistributes it per active user across **department → group → manager → user** (sets `source=cascaded`, while bottom-up `derive` remains for history-anchored allocation).
+- **Real-time vs API spend split on every budget**: `/api/budgets/by-scope` now returns `spent_otel_usd` (real-time) + `spent_api_usd` (Anthropic Admin daily pull, ~24h lagged) for every row including the `org` aggregate. Header KPI shows both inline.
+- **Adoption inventory** card on /budgets and `GET /api/adoption/summary?days=N` — counts users with OTEL-only / API-only / Both channels / Silent, plus Anthropic workspaces seen. Verified: 54 users active, 3 OTEL-only, 51 Both, 0 Silent. Carries an explicit lag note so admins know Anthropic Admin is one day late and OTEL is the real-time source of truth.
+- **Budget rebalancing semantics**: because spend is summed at each parent scope, one user going over while another sits under is naturally absorbed at department level — the user's $20K Engineering example now visibly works through the Org → Department → User cascade.
+- New buttons on /budgets header: **Cascade top-down** + **Re-derive from history**, side-by-side, so admins can flip between top-down org allocation and bottom-up history-based budgets at will.
+
+## Implemented (2026-02 v8 — daily digest mode)
 - **OTEL raw audit staging**: every payload that hits `/v1/ingest` (JSON) or `/v1/metrics` (OTLP protobuf) is now persisted to `otel_raw` collection BEFORE parsing — full body, byte count, protocol, received_at — and updated post-parse with `parsed_event_ids` + summary counts. Both responses now include `raw_audit_id`. New endpoints: `GET /api/otel-raw?limit=N`, `GET /api/otel-raw/{id}`. Verified: 226-byte JSON payload audited with `parsed:1`.
 - **Hierarchical Anthropic-sourced budgets** (`B + C` model):
   - Group budgets auto-derive monthly from last-30-day Anthropic cost × 1.2 (`source=auto_history`). When the Anthropic Admin sync sees a matching workspace cap, the group's `source` flips to `anthropic_workspace`.

@@ -28,6 +28,16 @@
 - **Frontend**: React 19 + React Router 7 + Recharts + Tailwind + Shadcn/UI on port 3000. Swiss & High-Contrast theme (Chivo + IBM Plex Sans + JetBrains Mono).
 - **Seed**: 4 departments × 2-3 groups × ~5 users with 30 days of randomised usage events on first startup.
 
+## Implemented (2026-02 v6 — fleet collector recipe)
+- **Downloadable `otel-collector.yaml`** on the OTEL Setup page. A new third format tab (`COLLECTOR.YAML`, data-testid `otel-format-collector`) lives alongside `.sh / bashrc` and `settings.json`. The same generator inputs (endpoint / headers / department / team) drive a complete OpenTelemetry Collector config that:
+  - Listens for OTLP on `:4317` (gRPC) and `:4318` (HTTP).
+  - Stamps every metric with the user's `department` / `team.id` via the `resource` processor and applies `memory_limiter` + `batch`.
+  - Exports to `otlphttp/token_monitor` pointing at the receiver base (strips `/v1/metrics|ingest` if pasted). Auth headers from the form are translated into YAML.
+  - Includes commented placeholder exporters for Datadog / Prometheus / debug so a single collector replica fans out to multiple backends.
+  - Wires metrics + logs pipelines and a `health_check` extension on `:13133`.
+- New "★ FLEET DEPLOYMENT" callout under the architecture diagram tells admins exactly when to switch to the collector format.
+- Download saves as `otel-collector.yaml` (mime `application/x-yaml`); copy button works on every format.
+
 ## Implemented (2026-02 v5 — OTLP/protobuf + API source visibility + Grip + Rippling)
 - **Real OTLP/HTTP+protobuf receiver** at the dedicated OTEL target (`POST /v1/metrics`, proxied as `/api/otel-receiver/v1/metrics`). Uses `opentelemetry-proto`; parses `ExportMetricsServiceRequest`, walks resource_metrics → scope_metrics → metrics → data_points, maps Claude Code's `claude_code.token.usage` (type: input/output/cacheRead/cacheCreation) and `claude_code.cost.usage` directly into `usage_events` with `source=OTEL`, `received_by=otel-target:8002/protobuf`. JSON envelope (`/v1/ingest`) kept for testing. Service root advertises both protocols.
 - **AI Token utilization rebrand**: page H1 renamed from "Token utilization" → "AI Token utilization".

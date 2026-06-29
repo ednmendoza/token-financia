@@ -11,6 +11,7 @@ import UsageTimeSeries from "@/components/UsageTimeSeries";
 import ModelBreakdown from "@/components/ModelBreakdown";
 import DrilldownTable from "@/components/DrilldownTable";
 import RealtimeStrip from "@/components/RealtimeStrip";
+import SourceMixCard from "@/components/SourceMixCard";
 import ExportMenu from "@/components/ExportMenu";
 import { fmtNum, fmtUSD } from "@/lib/format";
 import { DASHBOARD, KPI } from "@/constants/testIds";
@@ -78,7 +79,7 @@ export default function Dashboard() {
         <div>
           <div className="text-[10px] uppercase tracking-[0.25em] font-bold text-slate-500">Overview</div>
           <h1 className="font-heading text-4xl md:text-5xl font-black tracking-tighter mt-2 text-slate-950">
-            Token utilization
+            AI Token utilization
           </h1>
           <p className="text-sm text-slate-600 mt-2 max-w-xl">
             Daily Claude / Anthropic consumption rolled up across departments, groups, managers, and individual users.
@@ -143,8 +144,9 @@ export default function Dashboard() {
         <div className="lg:col-span-2">
           <UsageTimeSeries data={series} />
         </div>
-        <div>
+        <div className="grid grid-cols-1 gap-4">
           <ModelBreakdown data={models} />
+          <SourceMixCard days={range} />
         </div>
       </div>
 

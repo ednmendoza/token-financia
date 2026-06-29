@@ -85,3 +85,25 @@ export const downloadExport = async (path, defaultName) => {
   a.remove();
   window.URL.revokeObjectURL(url);
 };
+
+// --- Grip integration ---
+export const fetchGripConfig = () => http.get(`/integrations/grip/config`).then((r) => r.data);
+export const saveGripConfig = (payload) => http.post(`/integrations/grip/config`, payload).then((r) => r.data);
+export const clearGripConfig = () => http.delete(`/integrations/grip/config`).then((r) => r.data);
+export const testGrip = () => http.post(`/integrations/grip/test`).then((r) => r.data);
+export const syncGripUsers = () => http.post(`/integrations/grip/sync-users`).then((r) => r.data);
+export const pushGripUsage = () => http.post(`/integrations/grip/push-usage`).then((r) => r.data);
+
+// --- Rippling integration ---
+export const fetchRipplingConfig = () => http.get(`/integrations/rippling/config`).then((r) => r.data);
+export const saveRipplingConfig = (payload) => http.post(`/integrations/rippling/config`, payload).then((r) => r.data);
+export const clearRipplingConfig = () => http.delete(`/integrations/rippling/config`).then((r) => r.data);
+export const testRippling = () => http.post(`/integrations/rippling/test`).then((r) => r.data);
+export const syncRipplingWorkers = () => http.post(`/integrations/rippling/sync-workers`).then((r) => r.data);
+export const uploadRipplingCsv = (file) => {
+  const fd = new FormData();
+  fd.append("file", file);
+  return http.post(`/integrations/rippling/csv-import`, fd, {
+    headers: { "Content-Type": "multipart/form-data" },
+  }).then((r) => r.data);
+};

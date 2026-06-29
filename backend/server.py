@@ -33,6 +33,7 @@ from anthropic_admin import (
     collect_usage,
     mask_key,
 )
+from integrations import build_grip_router, build_rippling_router
 from pricing import PRICING, compute_cost, model_family
 from seed_data import ensure_seed
 
@@ -424,6 +425,10 @@ async def dashboard_breakdown(
                 "cost": {"$sum": "$cost_usd"},
                 "events": {"$sum": 1},
                 "users": {"$addToSet": "$user_id"},
+                "api_tokens": {"$sum": {"$cond": [{"$eq": ["$source", "API"]}, "$total_tokens", 0]}},
+                "otel_tokens": {"$sum": {"$cond": [{"$eq": ["$source", "OTEL"]}, "$total_tokens", 0]}},
+                "api_events": {"$sum": {"$cond": [{"$eq": ["$source", "API"]}, 1, 0]}},
+                "otel_events": {"$sum": {"$cond": [{"$eq": ["$source", "OTEL"]}, 1, 0]}},
             }
         },
         {"$sort": {"tokens": -1}},
@@ -457,6 +462,10 @@ async def dashboard_breakdown(
                 "cost_usd": round(float(r["cost"]), 2),
                 "events": int(r["events"]),
                 "user_count": len(r.get("users", [])),
+                "api_tokens": int(r.get("api_tokens", 0)),
+                "otel_tokens": int(r.get("otel_tokens", 0)),
+                "api_events": int(r.get("api_events", 0)),
+                "otel_events": int(r.get("otel_events", 0)),
             }
         )
     return out
@@ -1297,6 +1306,10 @@ async def on_shutdown():
 
 
 app.include_router(api)
+
+# Mount integrations (Grip + Rippling) under the same /api prefix
+app.include_router(build_grip_router(db), prefix="/api")
+app.include_router(build_rippling_router(db), prefix="/api")
 
 app.add_middleware(
     CORSMiddleware,

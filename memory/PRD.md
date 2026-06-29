@@ -28,6 +28,17 @@
 - **Frontend**: React 19 + React Router 7 + Recharts + Tailwind + Shadcn/UI on port 3000. Swiss & High-Contrast theme (Chivo + IBM Plex Sans + JetBrains Mono).
 - **Seed**: 4 departments × 2-3 groups × ~5 users with 30 days of randomised usage events on first startup.
 
+## Implemented (2026-02 v5 — OTLP/protobuf + API source visibility + Grip + Rippling)
+- **Real OTLP/HTTP+protobuf receiver** at the dedicated OTEL target (`POST /v1/metrics`, proxied as `/api/otel-receiver/v1/metrics`). Uses `opentelemetry-proto`; parses `ExportMetricsServiceRequest`, walks resource_metrics → scope_metrics → metrics → data_points, maps Claude Code's `claude_code.token.usage` (type: input/output/cacheRead/cacheCreation) and `claude_code.cost.usage` directly into `usage_events` with `source=OTEL`, `received_by=otel-target:8002/protobuf`. JSON envelope (`/v1/ingest`) kept for testing. Service root advertises both protocols.
+- **AI Token utilization rebrand**: page H1 renamed from "Token utilization" → "AI Token utilization".
+- **API vs OTEL visibility** in two places:
+  - New **SourceMixCard** on Overview (below Model Mix) — pill bar + counts/percents per window.
+  - Drill-down table got an **API / OTEL split column** with a mini stacked bar per row (`api_tokens` / `otel_tokens` now returned by `/api/dashboard/breakdown`).
+- **Grip Security integration** (push + pull) — `POST/GET/DELETE /api/integrations/grip/config`, `POST /test`, `POST /sync-users` (cursor-paged pull), `POST /push-usage` (daily aggregate POST). Validates against `https://<prefix>.dep.grip.security/public/saa-s`.
+- **Rippling HRIS integration** (pull) — `POST/GET/DELETE /api/integrations/rippling/config`, `POST /test`, `POST /sync-workers` (cursor-paged `/platform/api/employees`).
+- **Rippling-style CSV import** — `POST /api/integrations/rippling/csv-import` accepts multipart upload. Auto-detects columns: `email`, `name`, `department`, `team`/`group`, `manager email`, `title`. Idempotent upserts on email. Verified: 3 imported, 1 skipped (no email), columns echoed back.
+- **/integrations page** in the sidebar (`nav-integrations`): two connection cards (Grip / Rippling) with key form, test/sync/disconnect actions, plus a Census CSV import card with file picker + result stats.
+
 ## Implemented (2026-02 v4 — re-skin to Sequoia palette)
 - Swapped the design system from Klein-blue + IBM Plex / Chivo to **Sequoia-style forest green + DM Sans**:
   - `--brand: #0D3D2E` (deep forest, primary buttons / chart strokes)

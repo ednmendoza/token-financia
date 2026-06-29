@@ -4,6 +4,7 @@ export const NAV = {
   otel: "nav-otel",
   budgets: "nav-budgets",
   anthropic: "nav-anthropic",
+  integrations: "nav-integrations",
   reseed: "nav-reseed",
 };
 

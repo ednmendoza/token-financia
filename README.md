@@ -133,7 +133,7 @@ flowchart TB
 | Frontend | React 19, React Router 7, Recharts, Tailwind, Shadcn/UI, DM Sans + JetBrains Mono |
 | Core API | FastAPI (port `8001`), Motor (async MongoDB), APScheduler |
 | OTEL target | FastAPI (port `8002`), `opentelemetry-proto` |
-| Database | MongoDB (collections: `usage_events`, `budgets`, `budget_requests`, `otel_raw`, `users`, `departments`, `groups`) |
+| Database | MongoDB today (collections: `usage_events`, `budgets`, `budget_requests`, `otel_raw`, `users`, `departments`, `groups`, `managers`, `admin_keys`, `anthropic_syncs`, `anthropic_buckets`, `anthropic_costs`, `integrations`, `notifications`). **PostgreSQL migration blueprint:** [`docs/POSTGRES_MIGRATION.md`](./docs/POSTGRES_MIGRATION.md) |
 | Integrations | Anthropic Admin API, Resend, MS Teams webhook, Grip Security, Rippling HRIS |
 | Process mgmt | Supervisor — `frontend`, `backend`, `otel_target` |
 

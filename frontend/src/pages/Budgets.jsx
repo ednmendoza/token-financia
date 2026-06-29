@@ -129,7 +129,7 @@ export default function Budgets() {
             type="button"
             onClick={() => setFilterDept("ALL")}
             className={`px-3 py-1.5 text-xs uppercase tracking-[0.15em] font-bold transition-colors ${
-              filterDept === "ALL" ? "bg-[#05050A] text-white" : "bg-white text-slate-600 hover:text-slate-950"
+              filterDept === "ALL" ? "bg-[#0F1F1A] text-white" : "bg-white text-slate-600 hover:text-slate-950"
             }`}
           >
             All
@@ -140,7 +140,7 @@ export default function Budgets() {
               key={d}
               onClick={() => setFilterDept(d)}
               className={`px-3 py-1.5 text-xs uppercase tracking-[0.15em] font-bold transition-colors ${
-                filterDept === d ? "bg-[#05050A] text-white" : "bg-white text-slate-600 hover:text-slate-950"
+                filterDept === d ? "bg-[#0F1F1A] text-white" : "bg-white text-slate-600 hover:text-slate-950"
               }`}
             >
               {d}
@@ -188,7 +188,7 @@ export default function Budgets() {
                 onClick={() => setStatus(s.key)}
                 data-testid={`request-tab-${s.key}`}
                 className={`px-3 py-1.5 text-xs uppercase tracking-[0.15em] font-bold transition-colors ${
-                  status === s.key ? "bg-[#002FA7] text-white" : "bg-white text-slate-600 hover:text-slate-950"
+                  status === s.key ? "bg-[#0D3D2E] text-white" : "bg-white text-slate-600 hover:text-slate-950"
                 }`}
               >
                 {s.label}
@@ -227,7 +227,7 @@ export default function Budgets() {
                     </td>
                     <td className="px-5 py-3.5 text-right font-mono text-slate-600">{fmtUSD(r.current_limit)}</td>
                     <td className="px-5 py-3.5 text-right font-mono font-bold">{fmtUSD(r.requested_limit)}</td>
-                    <td className="px-5 py-3.5 text-right font-mono font-bold text-[#002FA7]">+{fmtUSD(r.delta_usd)}</td>
+                    <td className="px-5 py-3.5 text-right font-mono font-bold text-[#0D3D2E]">+{fmtUSD(r.delta_usd)}</td>
                     <td className="px-5 py-3.5 text-xs text-slate-700">
                       <div>{r.reason}</div>
                       {r.justification && (
@@ -241,7 +241,7 @@ export default function Budgets() {
                             type="button"
                             onClick={() => decide(r, "approved")}
                             data-testid={`approve-${r.id}`}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#002FA7] text-white text-[10px] uppercase tracking-[0.15em] font-bold hover:bg-[#002277]"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#0D3D2E] text-white text-[10px] uppercase tracking-[0.15em] font-bold hover:bg-[#0A2E22]"
                           >
                             <Check size={11} /> Approve
                           </button>
@@ -293,7 +293,7 @@ export default function Budgets() {
 function Metric({ label, value, sub, accent, danger }) {
   return (
     <div
-      className={`surface p-5 ${accent ? "bg-[#05050A] text-white border-[#05050A]" : ""} ${
+      className={`surface p-5 ${accent ? "bg-[#0F1F1A] text-white border-[#0F1F1A]" : ""} ${
         danger ? "border-l-2 border-l-[#FF3B30]" : ""
       }`}
     >

@@ -95,7 +95,7 @@ export default function Dashboard() {
                 data-testid={`range-${r.key}`}
                 className={`px-4 py-2 text-xs uppercase tracking-[0.15em] font-bold transition-colors ${
                   range === r.key
-                    ? "bg-[#05050A] text-white"
+                    ? "bg-[#0F1F1A] text-white"
                     : "bg-white text-slate-600 hover:text-slate-950"
                 }`}
               >
@@ -192,7 +192,7 @@ export default function Dashboard() {
                 data-testid={`dimension-${d.key}`}
                 className={`px-4 py-2 text-xs uppercase tracking-[0.15em] font-bold transition-colors ${
                   dimension === d.key
-                    ? "bg-[#002FA7] text-white"
+                    ? "bg-[#0D3D2E] text-white"
                     : "bg-white text-slate-600 hover:text-slate-950"
                 }`}
               >

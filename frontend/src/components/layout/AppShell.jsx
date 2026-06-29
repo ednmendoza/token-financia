@@ -38,7 +38,7 @@ export default function AppShell() {
       <aside className="w-64 border-r border-slate-200 bg-white flex flex-col">
         <div className="px-6 py-6 border-b border-slate-200">
           <div className="flex items-center gap-2">
-            <div className="w-8 h-8 bg-[#002FA7] flex items-center justify-center">
+            <div className="w-8 h-8 bg-[#0D3D2E] flex items-center justify-center">
               <span className="text-white font-heading font-black text-sm">T</span>
             </div>
             <div>

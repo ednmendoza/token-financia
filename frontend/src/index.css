@@ -3,44 +3,46 @@
 @tailwind utilities;
 
 :root {
-  --bg-main: #f8f9fa;
+  --bg-main: #f7faf8;
   --bg-surface: #ffffff;
-  --bg-alt: #f1f5f9;
-  --text-primary: #05050a;
-  --text-secondary: #475569;
-  --text-muted: #64748b;
-  --border-default: #e2e8f0;
-  --brand: #002fa7;
-  --brand-hover: #002277;
+  --bg-alt: #eef5f1;
+  --text-primary: #0F1F1A;
+  --text-secondary: #4a5d54;
+  --text-muted: #6b7d74;
+  --border-default: #e2e8e4;
+  --brand: #0D3D2E;
+  --brand-hover: #0A2E22;
+  --brand-tint: #DCFAE6;
+  --brand-accent: #16A34A;
   --danger: #ff3b30;
-  --warning: #ffcc00;
-  --success: #34c759;
-  --chart-sonnet: #002fa7;
-  --chart-opus: #05050a;
+  --warning: #f59e0b;
+  --success: #16A34A;
+  --chart-sonnet: #0D3D2E;
+  --chart-opus: #0F1F1A;
   --chart-haiku: #94a3b8;
 }
 
 @layer base {
   :root {
-    --background: 220 14% 97%;
-    --foreground: 240 10% 4%;
+    --background: 144 18% 97%;
+    --foreground: 153 35% 9%;
     --card: 0 0% 100%;
-    --card-foreground: 240 10% 4%;
+    --card-foreground: 153 35% 9%;
     --popover: 0 0% 100%;
-    --popover-foreground: 240 10% 4%;
-    --primary: 222 100% 33%;
+    --popover-foreground: 153 35% 9%;
+    --primary: 153 65% 14%;
     --primary-foreground: 0 0% 100%;
-    --secondary: 220 14% 96%;
-    --secondary-foreground: 240 10% 4%;
-    --muted: 220 14% 96%;
-    --muted-foreground: 215 16% 47%;
-    --accent: 220 14% 96%;
-    --accent-foreground: 240 10% 4%;
+    --secondary: 144 18% 95%;
+    --secondary-foreground: 153 35% 9%;
+    --muted: 144 18% 95%;
+    --muted-foreground: 153 12% 40%;
+    --accent: 142 84% 92%;
+    --accent-foreground: 153 65% 14%;
     --destructive: 5 100% 60%;
     --destructive-foreground: 0 0% 100%;
-    --border: 214 32% 91%;
-    --input: 214 32% 91%;
-    --ring: 222 100% 33%;
+    --border: 144 18% 90%;
+    --input: 144 18% 90%;
+    --ring: 153 65% 14%;
     --radius: 0;
   }
 }
@@ -56,15 +58,15 @@ html, body, #root {
 
 body {
   margin: 0;
-  font-family: "IBM Plex Sans", system-ui, sans-serif;
+  font-family: "DM Sans", system-ui, -apple-system, sans-serif;
   font-feature-settings: "ss01", "cv11";
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
 
 .font-heading {
-  font-family: "Chivo", system-ui, sans-serif;
-  letter-spacing: -0.02em;
+  font-family: "DM Sans", system-ui, sans-serif;
+  letter-spacing: -0.03em;
 }
 
 .font-mono {
@@ -88,7 +90,7 @@ body {
 
 /* Terminal block */
 .terminal {
-  background: #05050a;
+  background: #0F1F1A;
   color: #e2e8f0;
   font-family: "JetBrains Mono", monospace;
   font-size: 13px;
@@ -110,7 +112,7 @@ body {
 }
 .input-clean:focus {
   border-color: var(--brand);
-  box-shadow: 0 0 0 3px rgba(0, 47, 167, 0.12);
+  box-shadow: 0 0 0 3px rgba(13, 61, 46, 0.12);
 }
 
 /* Hide horizontal scrollbars on tables */
@@ -130,7 +132,7 @@ body {
 .nav-link.active {
   color: var(--text-primary);
   border-left-color: var(--brand);
-  background: rgba(0, 47, 167, 0.04);
+  background: var(--brand-tint);
 }
 .nav-link:hover { color: var(--text-primary); }
 

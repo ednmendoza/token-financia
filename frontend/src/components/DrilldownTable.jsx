@@ -64,7 +64,7 @@ export default function DrilldownTable({ dimension, rows }) {
                     <>{fmtNum(r.input_tokens)} / {fmtNum(r.output_tokens)}</>
                   )}
                 </td>
-                <td className="px-5 py-3.5 text-right font-mono font-bold text-[#002FA7]">{fmtUSD(r.cost_usd)}</td>
+                <td className="px-5 py-3.5 text-right font-mono font-bold text-[#0D3D2E]">{fmtUSD(r.cost_usd)}</td>
                 <td className="pr-5">
                   <ArrowUpRight size={14} className="text-slate-400" strokeWidth={1.5} />
                 </td>

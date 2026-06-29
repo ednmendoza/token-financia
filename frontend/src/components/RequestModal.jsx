@@ -107,7 +107,7 @@ export default function RequestModal({ budget, open, onOpenChange, onCreated }) 
             />
             <div className="text-[11px] font-mono text-slate-500 mt-1">
               Delta:{" "}
-              <span className={`font-bold ${delta > 0 ? "text-[#002FA7]" : "text-slate-500"}`}>
+              <span className={`font-bold ${delta > 0 ? "text-[#0D3D2E]" : "text-slate-500"}`}>
                 +{fmtUSD(Math.max(0, delta))}
               </span>
             </div>
@@ -159,7 +159,7 @@ export default function RequestModal({ budget, open, onOpenChange, onCreated }) 
             onClick={submit}
             disabled={submitting}
             data-testid="request-submit"
-            className="px-5 py-2 bg-[#002FA7] text-white text-xs uppercase tracking-[0.15em] font-bold hover:bg-[#002277] transition disabled:opacity-50"
+            className="px-5 py-2 bg-[#0D3D2E] text-white text-xs uppercase tracking-[0.15em] font-bold hover:bg-[#0A2E22] transition disabled:opacity-50"
           >
             {submitting ? "Submitting…" : "Submit request"}
           </button>

@@ -1,8 +1,8 @@
 import { fmtNum, fmtUSD } from "@/lib/format";
 
 const COLORS = {
-  Sonnet: "#002FA7",
-  Opus: "#05050A",
+  Sonnet: "#0D3D2E",
+  Opus: "#0F1F1A",
   Haiku: "#94A3B8",
 };
 

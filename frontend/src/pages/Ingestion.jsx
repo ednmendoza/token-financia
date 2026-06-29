@@ -61,7 +61,7 @@ function CopyButton({ text, testid }) {
           toast.error("Clipboard blocked by browser");
         }
       }}
-      className="absolute top-3 right-3 border border-slate-700 bg-[#05050A]/80 px-2.5 py-1.5 text-[10px] uppercase tracking-[0.15em] font-bold text-slate-300 hover:text-white hover:border-slate-400 transition flex items-center gap-1.5"
+      className="absolute top-3 right-3 border border-slate-700 bg-[#0F1F1A]/80 px-2.5 py-1.5 text-[10px] uppercase tracking-[0.15em] font-bold text-slate-300 hover:text-white hover:border-slate-400 transition flex items-center gap-1.5"
     >
       {copied ? <Check size={11} /> : <Copy size={11} />}
       {copied ? "Copied" : "Copy"}
@@ -168,7 +168,7 @@ export default function Ingestion() {
             onClick={fireTestPost}
             disabled={testing}
             data-testid={INGEST.testPostBtn}
-            className="mt-4 bg-[#002FA7] text-white px-4 py-2 text-xs uppercase tracking-[0.18em] font-bold flex items-center justify-center gap-2 hover:bg-[#002277] transition disabled:opacity-50"
+            className="mt-4 bg-[#0D3D2E] text-white px-4 py-2 text-xs uppercase tracking-[0.18em] font-bold flex items-center justify-center gap-2 hover:bg-[#0A2E22] transition disabled:opacity-50"
           >
             <Send size={12} /> {testing ? "Sending…" : "POST sample"}
           </button>
@@ -208,7 +208,7 @@ export default function Ingestion() {
                 onClick={() => setSource(t.key)}
                 data-testid={`source-${t.key}`}
                 className={`px-3 py-1.5 text-xs uppercase tracking-[0.15em] font-bold transition-colors ${
-                  source === t.key ? "bg-[#05050A] text-white" : "bg-white text-slate-600 hover:text-slate-950"
+                  source === t.key ? "bg-[#0F1F1A] text-white" : "bg-white text-slate-600 hover:text-slate-950"
                 }`}
               >
                 {t.label}
@@ -237,7 +237,7 @@ export default function Ingestion() {
                     <span
                       className={`text-[10px] font-mono font-bold px-2 py-0.5 border ${
                         e.source === "OTEL"
-                          ? "border-[#002FA7]/30 text-[#002FA7] bg-[#002FA7]/5"
+                          ? "border-[#0D3D2E]/30 text-[#0D3D2E] bg-[#0D3D2E]/5"
                           : "border-slate-300 text-slate-700 bg-slate-50"
                       }`}
                     >
@@ -253,7 +253,7 @@ export default function Ingestion() {
                     {fmtNum(e.input_tokens)} / {fmtNum(e.output_tokens)}
                   </td>
                   <td className="px-5 py-3 text-right font-mono font-bold">{fmtNum(e.total_tokens)}</td>
-                  <td className="px-5 py-3 text-right font-mono font-bold text-[#002FA7]">{fmtUSD(e.cost_usd)}</td>
+                  <td className="px-5 py-3 text-right font-mono font-bold text-[#0D3D2E]">{fmtUSD(e.cost_usd)}</td>
                 </tr>
               ))}
               {events.length === 0 && (

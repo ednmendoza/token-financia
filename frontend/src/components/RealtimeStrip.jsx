@@ -79,7 +79,7 @@ export default function RealtimeStrip() {
         <RealtimeCell label="Tokens / 10m" value={fmtNum(snap?.tokens || 0)} testid={REALTIME.liveTokens} />
         <RealtimeCell label="Cost / 10m" value={fmtUSD(snap?.cost_usd || 0)} testid={REALTIME.liveCost} accent />
         <RealtimeCell label="Active users" value={fmtNum(snap?.active_users || 0)} testid={REALTIME.liveUsers} />
-        <RealtimeCell label="OTEL events" value={fmtNum(snap?.otel_events || 0)} testid={REALTIME.liveOtel} icon={<Zap size={13} className="text-[#002FA7]" />} />
+        <RealtimeCell label="OTEL events" value={fmtNum(snap?.otel_events || 0)} testid={REALTIME.liveOtel} icon={<Zap size={13} className="text-[#0D3D2E]" />} />
         <div className="hidden lg:flex flex-col px-5 py-4 border-l border-slate-200 min-w-0">
           <div className="text-[10px] uppercase tracking-[0.2em] font-bold text-slate-500">Top live spender</div>
           {snap?.top_user ? (
@@ -102,7 +102,7 @@ export default function RealtimeStrip() {
               <span key={i} className="flex items-center gap-1.5">
                 <span
                   className={`inline-block w-1.5 h-1.5 ${
-                    e.source === "OTEL" ? "bg-[#002FA7]" : "bg-slate-400"
+                    e.source === "OTEL" ? "bg-[#0D3D2E]" : "bg-slate-400"
                   }`}
                 />
                 <span className="text-slate-700">{e.user_name || "—"}</span>
@@ -132,7 +132,7 @@ function RealtimeCell({ label, value, testid, accent, icon }) {
   return (
     <div
       data-testid={testid}
-      className={`px-5 py-4 border-l border-slate-200 first:border-l-0 ${accent ? "bg-[#05050A] text-white border-l-[#05050A]" : ""}`}
+      className={`px-5 py-4 border-l border-slate-200 first:border-l-0 ${accent ? "bg-[#0F1F1A] text-white border-l-[#0F1F1A]" : ""}`}
     >
       <div className={`text-[10px] uppercase tracking-[0.2em] font-bold flex items-center gap-2 ${accent ? "text-slate-400" : "text-slate-500"}`}>
         {label} {icon}

@@ -201,7 +201,7 @@ export default function AnthropicSync() {
                 type="submit"
                 disabled={saving || !keyInput}
                 data-testid="anthropic-save-key"
-                className="bg-[#002FA7] text-white px-4 py-2 text-xs uppercase tracking-[0.15em] font-bold hover:bg-[#002277] flex items-center gap-2 disabled:opacity-50"
+                className="bg-[#0D3D2E] text-white px-4 py-2 text-xs uppercase tracking-[0.15em] font-bold hover:bg-[#0A2E22] flex items-center gap-2 disabled:opacity-50"
               >
                 <KeyRound size={12} /> {saving ? "Validating…" : "Save & validate"}
               </button>
@@ -264,7 +264,7 @@ export default function AnthropicSync() {
               type="submit"
               disabled={syncing || !configured}
               data-testid="anthropic-sync-run"
-              className="bg-[#05050A] text-white px-4 py-2 text-xs uppercase tracking-[0.15em] font-bold hover:bg-black disabled:opacity-50 flex items-center gap-2"
+              className="bg-[#0F1F1A] text-white px-4 py-2 text-xs uppercase tracking-[0.15em] font-bold hover:bg-black disabled:opacity-50 flex items-center gap-2"
             >
               <CloudDownload size={12} className={syncing ? "animate-bounce" : ""} />
               {syncing ? "Syncing…" : "Sync now"}
@@ -322,7 +322,7 @@ export default function AnthropicSync() {
                   <td className="px-5 py-3 text-right font-mono">{fmtNum(s.usage_rows || 0)}</td>
                   <td className="px-5 py-3 text-right font-mono">{fmtNum(s.cost_rows || 0)}</td>
                   <td className="px-5 py-3 text-right font-mono font-bold">{fmtNum(s.total_tokens || 0)}</td>
-                  <td className="px-5 py-3 text-right font-mono font-bold text-[#002FA7]">{fmtUSD(s.total_cost_usd || 0)}</td>
+                  <td className="px-5 py-3 text-right font-mono font-bold text-[#0D3D2E]">{fmtUSD(s.total_cost_usd || 0)}</td>
                   <td className="px-5 py-3 text-right">
                     <span
                       className={`text-[10px] font-mono font-bold uppercase tracking-[0.15em] px-2 py-0.5 border ${
@@ -376,7 +376,7 @@ function Field({ label, value }) {
 
 function Metric({ label, value, sub, accent }) {
   return (
-    <div className={`surface p-5 ${accent ? "bg-[#05050A] text-white border-[#05050A]" : ""}`}>
+    <div className={`surface p-5 ${accent ? "bg-[#0F1F1A] text-white border-[#0F1F1A]" : ""}`}>
       <div className={`text-[10px] uppercase tracking-[0.2em] font-bold ${accent ? "text-slate-400" : "text-slate-500"}`}>
         {label}
       </div>

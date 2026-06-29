@@ -121,16 +121,16 @@ function ArchNode({ label, sub, accent, highlight }) {
     <div
       className={`border p-3 text-center flex flex-col justify-center ${
         accent
-          ? "bg-[#05050A] text-white border-[#05050A]"
+          ? "bg-[#0F1F1A] text-white border-[#0F1F1A]"
           : highlight
-          ? "border-[#002FA7] bg-[#002FA7]/5"
+          ? "border-[#0D3D2E] bg-[#0D3D2E]/5"
           : "border-slate-200 bg-white"
       }`}
     >
       <div className={`text-[10px] uppercase tracking-[0.2em] font-bold ${accent ? "text-slate-300" : "text-slate-500"}`}>
         {label}
       </div>
-      <div className={`mt-1.5 text-xs font-mono ${accent ? "text-white" : highlight ? "text-[#002FA7] font-bold" : "text-slate-700"}`}>
+      <div className={`mt-1.5 text-xs font-mono ${accent ? "text-white" : highlight ? "text-[#0D3D2E] font-bold" : "text-slate-700"}`}>
         {sub}
       </div>
     </div>
@@ -230,9 +230,9 @@ export default function OtelSetup() {
         <div>
           <div className="space-y-6 mb-10">
             {STEPS.map((s) => (
-              <div key={s.n} className="border-l-2 border-slate-200 pl-5 py-1 hover:border-[#002FA7] transition-colors">
+              <div key={s.n} className="border-l-2 border-slate-200 pl-5 py-1 hover:border-[#0D3D2E] transition-colors">
                 <div className="flex items-baseline gap-3">
-                  <span className="font-mono text-[11px] tracking-widest text-[#002FA7] font-bold">{s.n}</span>
+                  <span className="font-mono text-[11px] tracking-widest text-[#0D3D2E] font-bold">{s.n}</span>
                   <h3 className="font-heading text-lg font-bold">{s.title}</h3>
                 </div>
                 <div className="text-sm text-slate-700 mt-2 leading-relaxed">{s.body}</div>
@@ -333,7 +333,7 @@ export default function OtelSetup() {
                   key={t.k}
                   onClick={() => setFormat(t.k)}
                   className={`px-3 py-1.5 text-xs uppercase tracking-[0.15em] font-bold transition-colors ${
-                    format === t.k ? "bg-[#05050A] text-white" : "bg-white text-slate-600 hover:text-slate-950"
+                    format === t.k ? "bg-[#0F1F1A] text-white" : "bg-white text-slate-600 hover:text-slate-950"
                   }`}
                 >
                   {t.label}
@@ -354,7 +354,7 @@ export default function OtelSetup() {
                 type="button"
                 data-testid={OTEL.downloadJsonBtn}
                 onClick={download}
-                className="bg-[#002FA7] text-white px-3 py-1.5 text-xs uppercase tracking-[0.15em] font-bold hover:bg-[#002277] transition flex items-center gap-1.5"
+                className="bg-[#0D3D2E] text-white px-3 py-1.5 text-xs uppercase tracking-[0.15em] font-bold hover:bg-[#0A2E22] transition flex items-center gap-1.5"
               >
                 <Download size={12} /> Download
               </button>

@@ -70,7 +70,7 @@ export default function BudgetCard({ budget, onRequest, onEdit, testid }) {
           type="button"
           onClick={onRequest}
           data-testid={`request-increase-${budget.scope_id}`}
-          className="flex-1 bg-[#002FA7] text-white px-3 py-2 text-[10px] uppercase tracking-[0.18em] font-bold hover:bg-[#002277] transition"
+          className="flex-1 bg-[#0D3D2E] text-white px-3 py-2 text-[10px] uppercase tracking-[0.18em] font-bold hover:bg-[#0A2E22] transition"
         >
           Request increase
         </button>

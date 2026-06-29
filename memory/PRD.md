@@ -28,6 +28,17 @@
 - **Frontend**: React 19 + React Router 7 + Recharts + Tailwind + Shadcn/UI on port 3000. Swiss & High-Contrast theme (Chivo + IBM Plex Sans + JetBrains Mono).
 - **Seed**: 4 departments × 2-3 groups × ~5 users with 30 days of randomised usage events on first startup.
 
+## Implemented (2026-02 v4 — re-skin to Sequoia palette)
+- Swapped the design system from Klein-blue + IBM Plex / Chivo to **Sequoia-style forest green + DM Sans**:
+  - `--brand: #0D3D2E` (deep forest, primary buttons / chart strokes)
+  - `--brand-hover: #0A2E22`
+  - `--brand-accent: #16A34A` (bright green, healthy status & success)
+  - `--brand-tint: #DCFAE6` (mint, active nav pill / healthy status pill background)
+  - `--text-primary: #0F1F1A` (dark forest near-black; replaces #05050A)
+  - Font: **DM Sans** (400/500/600/700/800/900) for body + headings (`.font-heading` keeps tighter tracking), **JetBrains Mono** retained for numbers/code.
+- Single-sweep replaced all `#002FA7` / `#002277` / `#05050A` hex usages across 14 components & pages. Tailwind HSL tokens (`--primary`, `--accent`, `--ring`, etc.) rebased to green hue 153/144.
+- Nav active state, focus ring, input focus shadow, and CSS-only states all key off the new variables — no hardcoded blue remains.
+
 ## Implemented (2026-02 v3 — multi-server split)
 - **Dedicated OTEL target server**: a separate FastAPI process at `/app/otel_target/server.py` runs on port `:8002` under its own supervisor program (`/etc/supervisor/conf.d/otel_target.conf`).
 - Main API server (port `:8001`) no longer owns the OTEL receive logic; it exposes the dedicated target externally via a transparent proxy at **`POST /api/otel-receiver/v1/ingest`** (and a backwards-compatible alias at `POST /api/ingest/otel`). The proxy forwards method, body, headers, and query params.
